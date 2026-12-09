@@ -52,6 +52,11 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          // Keep the installed app shell available after a deploy and let the
+          // new worker take control without requiring a manual browser restart.
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallback: '/index.html',
           runtimeCaching: [
