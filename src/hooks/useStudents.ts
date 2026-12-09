@@ -18,7 +18,13 @@ export function useStudents(filters: StudentFilters = {}) {
         if (!cached) throw new Error('OFFLINE_CACHE_MISS');
         return cached.filter((student) => (!filters.classId || filters.classId === 'all' || student.class_id === filters.classId) && (!filters.search || [student.name, student.father_name, student.roll_no].some((v) => v?.toLowerCase().includes(filters.search!.toLowerCase()))));
       }
-      return offlineStore.getOrFetch(key, () => studentsService.listStudents(filters));
+      try {
+        return await offlineStore.getOrFetch(key, () => studentsService.listStudents(filters));
+      } catch (error) {
+        const cached = await offlineStore.readSnapshot<Student[]>(JSON.stringify([...STUDENTS_KEY, userId, { includeArchived: Boolean(filters.includeArchived) }]));
+        if (!cached) throw error;
+        return cached.filter((student) => (!filters.classId || filters.classId === 'all' || student.class_id === filters.classId) && (!filters.search || [student.name, student.father_name, student.roll_no].some((v) => v?.toLowerCase().includes(filters.search!.toLowerCase()))));
+      }
     },
     enabled: Boolean(userId),
   });
@@ -35,7 +41,13 @@ export function useStudent(studentId: string | undefined) {
         if (!cached) throw new Error('OFFLINE_CACHE_MISS');
         return cached.find((student) => student.id === studentId) ?? null;
       }
-      return offlineStore.getOrFetch([...STUDENTS_KEY, 'detail', userId, studentId], () => studentId ? studentsService.getStudentById(studentId) : Promise.resolve(null));
+      try {
+        return await offlineStore.getOrFetch([...STUDENTS_KEY, 'detail', userId, studentId], () => studentId ? studentsService.getStudentById(studentId) : Promise.resolve(null));
+      } catch (error) {
+        const cached = await offlineStore.readSnapshot<Student[]>(JSON.stringify([...STUDENTS_KEY, userId, { includeArchived: true }]));
+        if (!cached) throw error;
+        return cached.find((student) => student.id === studentId) ?? null;
+      }
     },
     enabled: Boolean(userId && studentId),
   });
