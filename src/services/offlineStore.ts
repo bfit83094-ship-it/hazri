@@ -4,15 +4,23 @@ const DB_NAME = 'hazri-offline-v1';
 const DB_VERSION = 1;
 const SNAPSHOTS = 'snapshots';
 const OUTBOX = 'outbox';
+const MAX_RETRY_MS = 5 * 60 * 1000;
 
 export interface PendingWrite {
   id: string;
+  ownerId?: string;
   table: 'attendance' | 'lesson_records' | 'classes' | 'students' | 'profiles';
   operation: 'upsert' | 'insert' | 'update' | 'delete';
   payload: Record<string, unknown>;
   conflict?: string;
   createdAt: string;
+  attempts?: number;
+  nextAttemptAt?: string;
+  lastError?: string;
 }
+
+let syncInProgress = false;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -23,32 +31,76 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(SNAPSHOTS)) db.createObjectStore(SNAPSHOTS);
       if (!db.objectStoreNames.contains(OUTBOX)) db.createObjectStore(OUTBOX, { keyPath: 'id' });
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     request.onerror = () => reject(request.error ?? new Error('OFFLINE_DB_OPEN_FAILED'));
   });
 }
 
-async function withStore<T>(storeName: string, mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest): Promise<T> {
+/** Resolve only after the IndexedDB transaction commits, not merely when its request succeeds. */
+async function withStore<T>(
+  storeName: string,
+  mode: IDBTransactionMode,
+  action: (store: IDBObjectStore) => IDBRequest
+): Promise<T> {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, mode);
     const request = action(tx.objectStore(storeName));
-    request.onsuccess = () => resolve(request.result as T);
-    request.onerror = () => reject(request.error ?? new Error('OFFLINE_DB_REQUEST_FAILED'));
-    tx.oncomplete = () => db.close();
-    tx.onerror = () => reject(tx.error ?? new Error('OFFLINE_DB_TRANSACTION_FAILED'));
+    let result: T;
+    request.onsuccess = () => { result = request.result as T; };
+    request.onerror = () => {
+      db.close();
+      reject(request.error ?? new Error('OFFLINE_DB_REQUEST_FAILED'));
+    };
+    tx.oncomplete = () => {
+      db.close();
+      resolve(result);
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error ?? new Error('OFFLINE_DB_TRANSACTION_FAILED'));
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error ?? new Error('OFFLINE_DB_TRANSACTION_ABORTED'));
+    };
   });
 }
 
 const snapshotKey = (key: readonly unknown[]) => JSON.stringify(key);
+const ownerFor = (write: Pick<PendingWrite, 'table' | 'payload'>) => {
+  const owner = write.payload.user_id ?? (write.table === 'profiles' ? write.payload.id : undefined);
+  return typeof owner === 'string' ? owner : undefined;
+};
+
+function scheduleRetry(delay: number) {
+  if (typeof window === 'undefined') return;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void offlineStore.sync();
+  }, delay);
+}
+
+function dispatchSyncError(message: string) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('hazri:offline-sync-error', { detail: { message } }));
+  }
+}
 
 export const offlineStore = {
   async saveSnapshot<T>(key: string, value: T): Promise<void> {
     await withStore(SNAPSHOTS, 'readwrite', (store) => store.put(value, key));
   },
+
   async readSnapshot<T>(key: string): Promise<T | undefined> {
     return withStore<T | undefined>(SNAPSHOTS, 'readonly', (store) => store.get(key));
   },
+
   async getOrFetch<T>(key: readonly unknown[], fetcher: () => Promise<T>): Promise<T> {
     const id = snapshotKey(key);
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -66,22 +118,35 @@ export const offlineStore = {
       throw error;
     }
   },
-  async enqueue(write: Omit<PendingWrite, 'id' | 'createdAt'>): Promise<void> {
+
+  async enqueue(write: Omit<PendingWrite, 'id' | 'createdAt' | 'ownerId' | 'attempts' | 'nextAttemptAt' | 'lastError'>): Promise<void> {
     const item: PendingWrite = {
       ...write,
-      id: typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      ownerId: ownerFor(write),
+      id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       createdAt: new Date().toISOString(),
+      attempts: 0,
     };
+    if (!item.ownerId) throw new Error('OFFLINE_WRITE_OWNER_MISSING');
     await withStore(OUTBOX, 'readwrite', (store) => store.put(item));
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:offline-queue-changed'));
   },
+
   async pending(): Promise<PendingWrite[]> {
     const rows = await withStore<PendingWrite[]>(OUTBOX, 'readonly', (store) => store.getAll());
     return rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   },
+
   async cancelQueued(recordId: string, table: PendingWrite['table']): Promise<void> {
     const rows = await offlineStore.pending();
-    await Promise.all(rows.filter((row) => row.table === table && row.payload.id === recordId).map((row) => withStore(OUTBOX, 'readwrite', (store) => store.delete(row.id))));
+    await Promise.all(rows
+      .filter((row) => row.table === table && row.payload.id === recordId)
+      .map((row) => withStore(OUTBOX, 'readwrite', (store) => store.delete(row.id))));
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:offline-queue-changed'));
   },
+
   async readAllSnapshots(): Promise<Array<{ key: IDBValidKey; value: unknown }>> {
     const db = await openDb();
     return new Promise((resolve, reject) => {
@@ -89,37 +154,96 @@ export const offlineStore = {
       const store = tx.objectStore(SNAPSHOTS);
       const keys = store.getAllKeys();
       const values = store.getAll();
-      tx.oncomplete = () => { db.close(); resolve(keys.result.map((key, index) => ({ key, value: values.result[index] }))); };
-      tx.onerror = () => { db.close(); reject(tx.error ?? new Error('OFFLINE_DB_READ_FAILED')); };
+      tx.oncomplete = () => {
+        db.close();
+        resolve(keys.result.map((key, index) => ({ key, value: values.result[index] })));
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error ?? new Error('OFFLINE_DB_READ_FAILED'));
+      };
     });
   },
+
   async sync(): Promise<number> {
-    if (typeof navigator === 'undefined' || !navigator.onLine || !supabase) return 0;
-    const writes = await offlineStore.pending();
+    if (syncInProgress || typeof navigator === 'undefined' || !navigator.onLine || !supabase) return 0;
+    syncInProgress = true;
     let synced = 0;
-    for (const write of writes) {
-      let error: { message: string } | null = null;
-      try {
-        const table = supabase.from(write.table) as any;
-        if (write.operation === 'upsert') {
-          ({ error } = await table.upsert(write.payload, write.conflict ? { onConflict: write.conflict } : undefined));
-        } else if (write.operation === 'insert') {
-          ({ error } = await table.insert(write.payload));
-        } else if (write.operation === 'update') {
-          const { id, ...patch } = write.payload;
-          ({ error } = await table.update(patch).eq('id', id));
-        } else {
-          ({ error } = await table.delete().eq('id', write.payload.id));
+    try {
+      // getUser() verifies the cached session with Supabase before sending queued writes.
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      const currentUserId = authData.user?.id;
+      if (authError || !currentUserId) return 0;
+
+      const writes = await offlineStore.pending();
+      for (const write of writes) {
+        const ownerId = write.ownerId ?? ownerFor(write);
+        // Keep another account's queued data isolated until that same account signs in again.
+        if (!ownerId || ownerId !== currentUserId) continue;
+
+        const nextAttempt = write.nextAttemptAt ? Date.parse(write.nextAttemptAt) : 0;
+        if (nextAttempt > Date.now()) {
+          scheduleRetry(nextAttempt - Date.now());
+          continue;
         }
-      } catch {
-        break;
+
+        try {
+          const table = supabase.from(write.table) as any;
+          let error: { message: string } | null = null;
+
+          if (write.operation === 'upsert') {
+            ({ error } = await table.upsert(
+              write.payload,
+              write.conflict ? { onConflict: write.conflict } : undefined
+            ));
+          } else if (write.operation === 'insert') {
+            // All offline-created entities have stable UUIDs. Upsert makes replay after
+            // a lost acknowledgement safe instead of creating a duplicate or blocking forever.
+            if (typeof write.payload.id !== 'string') throw new Error('OFFLINE_INSERT_ID_MISSING');
+            ({ error } = await table.upsert(write.payload, { onConflict: 'id' }));
+          } else if (write.operation === 'update') {
+            const { id, ...patch } = write.payload;
+            let query = table.update(patch).eq('id', id);
+            if (write.table === 'profiles') query = query.eq('id', currentUserId);
+            else query = query.eq('user_id', currentUserId);
+            const result = await query.select('id').maybeSingle();
+            error = result.error;
+            if (!error && !result.data) error = { message: 'SYNC_UPDATE_NOT_APPLIED_OR_NOT_AUTHORIZED' };
+          } else {
+            let query = table.delete().eq('id', write.payload.id);
+            if (write.table !== 'profiles') query = query.eq('user_id', currentUserId);
+            ({ error } = await query);
+          }
+
+          if (error) throw new Error(error.message);
+          await withStore(OUTBOX, 'readwrite', (store) => store.delete(write.id));
+          synced += 1;
+          if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:offline-queue-changed'));
+        } catch (error) {
+          const attempts = (write.attempts ?? 0) + 1;
+          const delay = Math.min(1000 * (2 ** Math.min(attempts, 8)), MAX_RETRY_MS);
+          const message = error instanceof Error ? error.message : 'SYNC_FAILED';
+          const updated: PendingWrite = {
+            ...write,
+            ownerId,
+            attempts,
+            lastError: message,
+            nextAttemptAt: new Date(Date.now() + delay).toISOString(),
+          };
+          await withStore(OUTBOX, 'readwrite', (store) => store.put(updated));
+          dispatchSyncError(message);
+          scheduleRetry(delay);
+          break;
+        }
       }
-      if (error) break;
-      await withStore(OUTBOX, 'readwrite', (store) => store.delete(write.id));
-      synced += 1;
+
+      if (synced > 0 && typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('hazri:offline-synced'));
+      }
+      return synced;
+    } finally {
+      syncInProgress = false;
     }
-    if (synced > 0 && typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:offline-synced'));
-    return synced;
   },
 };
 
@@ -130,4 +254,5 @@ if (typeof window !== 'undefined') {
   window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') syncWhenReady();
   });
+  window.addEventListener('focus', syncWhenReady);
 }
