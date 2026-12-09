@@ -10,7 +10,7 @@ async function fetchAll(table: 'attendance' | 'lesson_records', columns: string,
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await supabase.from(table).select(columns).eq('user_id', userId).order('created_at', { ascending: true }).range(from, from + PAGE_SIZE - 1);
     if (error) throw error;
-    rows.push(...(data ?? []));
+    rows.push(...((data ?? []) as unknown as Record<string, unknown>[]));
     if (!data || data.length < PAGE_SIZE) break;
   }
   return rows;
