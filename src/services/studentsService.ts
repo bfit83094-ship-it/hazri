@@ -49,6 +49,7 @@ export const studentsService = {
     if (input.roll_no !== undefined) payload.roll_no = input.roll_no?.trim() || null;
     if (input.phone !== undefined) payload.phone = input.phone?.trim() || null;
     if (input.is_active !== undefined) payload.is_active = input.is_active;
+    payload.updated_at = new Date().toISOString();
     if (!navigator.onLine) {
       const snapshots = await offlineStore.readAllSnapshots();
       let student: Student | undefined;
@@ -62,8 +63,8 @@ export const studentsService = {
       const next = { ...student, ...payload, updated_at: new Date().toISOString() } as Student;
       const pending = await offlineStore.pending();
       const queued = pending.find((w) => w.table === 'students' && w.operation === 'insert' && w.payload.id === id);
-      if (queued) { await offlineStore.enqueue({ table: 'students', operation: 'insert', payload: next }); await offlineStore.cancelQueued(id, 'students'); }
-      else await offlineStore.enqueue({ table: 'students', operation: 'update', payload: { id, ...payload } });
+      if (queued) { await offlineStore.cancelQueued(id, 'students'); await offlineStore.enqueue({ table: 'students', operation: 'insert', payload: next }); }
+      else await offlineStore.enqueue({ table: 'students', operation: 'update', payload: { id, user_id: student.user_id, ...payload } });
       await saveStudentSnapshot(next); return next;
     }
     const { data, error } = await supabase.from('students').update(payload).eq('id', id).select(columns).single(); if (error) throw error; await saveStudentSnapshot(data); return data;
