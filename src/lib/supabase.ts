@@ -23,7 +23,9 @@ const connectivityAwareFetch: typeof fetch = async (input, init) => {
   const timer = setTimeout(() => controller.abort(new Error('SUPABASE_REQUEST_TIMEOUT')), CONNECTIVITY_FETCH_TIMEOUT_MS);
   try {
     const response = await fetch(input, { ...init, signal: controller.signal });
-    if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:supabase-connected'));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(response.status < 500 ? 'hazri:supabase-connected' : 'hazri:supabase-unavailable'));
+    }
     return response;
   } catch (error) {
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:supabase-unavailable'));
