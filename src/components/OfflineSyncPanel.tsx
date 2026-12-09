@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, CloudUpload, RefreshCw, Wifi, WifiOff } from 'lucide-react';
+import { AlertCircle, CheckCircle2, CloudDownload, CloudUpload, RefreshCw, Wifi, WifiOff } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import { offlineStore, type OfflineSyncStatus, type OfflineCacheDiagnostics } from '../services/offlineStore';
+import { downloadAllOfflineData } from '../services/offlineBootstrap';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 const emptyStatus: OfflineSyncStatus = {
@@ -14,6 +16,7 @@ const emptyStatus: OfflineSyncStatus = {
 };
 
 export const OfflineSyncPanel: React.FC = () => {
+  const { userId } = useAuth();
   const isOnline = useOnlineStatus();
   const browserOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
   const connectionLabel = !browserOnline ? 'انٹرنیٹ بند' : isOnline ? 'Supabase سے رابطہ موجود' : 'Supabase سرور دستیاب نہیں';
@@ -21,6 +24,9 @@ export const OfflineSyncPanel: React.FC = () => {
   const [cache, setCache] = useState<OfflineCacheDiagnostics>({ database: 'unavailable', students: 0, classes: 0, attendance: 0, lessonRecords: 0, error: null });
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadMessage, setDownloadMessage] = useState('');
+  const [downloaded, setDownloaded] = useState<{ classes: number; students: number; attendance: number; lessonRecords: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -56,6 +62,26 @@ export const OfflineSyncPanel: React.FC = () => {
       window.removeEventListener('offline', update);
     };
   }, [refresh]);
+
+  const downloadNow = async () => {
+    if (!userId) return;
+    setDownloading(true);
+    setError(null);
+    setDownloaded(null);
+    setDownloadMessage('ڈیٹا حاصل کیا جا رہا ہے…');
+    try {
+      const result = await downloadAllOfflineData(userId, setDownloadMessage);
+      setDownloaded(result);
+      setDownloadMessage('تمام ڈیٹا فون میں محفوظ ہو گیا۔');
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'OFFLINE_DOWNLOAD_FAILED');
+      setDownloadMessage('ڈاؤن لوڈ مکمل نہیں ہوا۔ انٹرنیٹ اور لاگ اِن چیک کرکے دوبارہ کوشش کریں۔');
+      await refresh();
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const syncNow = async () => {
     setSyncing(true);
@@ -102,6 +128,17 @@ export const OfflineSyncPanel: React.FC = () => {
         {cache.error && <p role="alert" className="text-xs text-[#B91C1C]">{cache.error}</p>}
       </div>
 
+      <div className="rounded-xl border border-[#99F6E4] bg-[#F0FDFA] p-3 space-y-2">
+        <p className="text-sm font-bold text-[#115E59]">پورا ڈیٹا آف لائن محفوظ کریں</p>
+        <p className="text-xs text-[#475569]">کلاسیں، فعال و غیر فعال طلبہ، مکمل حاضری اور سبق کی ہسٹری اس فون میں ڈاؤن لوڈ ہوگی۔</p>
+        <button type="button" onClick={downloadNow} disabled={!browserOnline || !userId || downloading || syncing} className="min-h-[46px] w-full rounded-xl bg-[#0F766E] text-white font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed">
+          <CloudDownload className={`w-4 h-4 ${downloading ? 'animate-bounce' : ''}`} />
+          {downloading ? 'ڈیٹا ڈاؤن لوڈ ہو رہا ہے…' : 'تمام ڈیٹا ڈاؤن لوڈ کریں'}
+        </button>
+        {downloadMessage && <p aria-live="polite" className="text-xs font-medium text-[#115E59]">{downloadMessage}</p>}
+        {downloaded && <p className="text-xs text-[#166534]">محفوظ: {downloaded.classes} کلاسیں، {downloaded.students} طلبہ، {downloaded.attendance} حاضری ریکارڈ، {downloaded.lessonRecords} سبق ریکارڈ۔</p>}
+      </div>
+
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <div className="rounded-xl bg-[#F8FAFC] p-3"><p className="text-xs text-[#64748B]">کل زیرِ التوا</p><p className="text-xl font-bold tabular-nums">{loading ? '…' : status.pending}</p></div>
         <div className="rounded-xl bg-[#F8FAFC] p-3"><p className="text-xs text-[#64748B]">نئے ریکارڈ</p><p className="text-xl font-bold tabular-nums">{status.pendingUploads}</p></div>
@@ -125,7 +162,7 @@ export const OfflineSyncPanel: React.FC = () => {
         </div>
       )}
 
-      <button type="button" onClick={syncNow} disabled={!browserOnline || syncing} className="min-h-[44px] w-full rounded-xl bg-[#0F766E] text-white font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed">
+      <button type="button" onClick={syncNow} disabled={!browserOnline || syncing || downloading} className="min-h-[44px] w-full rounded-xl bg-[#0F766E] text-white font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed">
         <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
         {syncing ? 'Sync ہو رہا ہے…' : 'ابھی Sync کریں'}
       </button>
