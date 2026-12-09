@@ -61,7 +61,10 @@ export function useStudentAttendance(
         .sort((a, b) => b.attendance_date.localeCompare(a.attendance_date));
       if (!navigator.onLine) {
         const cached = await offlineStore.readSnapshot<AttendanceRecord[]>(masterKey);
-        if (cached !== undefined) return dayFilter(cached);
+        if (cached !== undefined) {
+          if (cached.length === 0 && !(await offlineStore.isSnapshotVerified(masterKey))) throw new Error('OFFLINE_CACHE_EMPTY_UNVERIFIED');
+          return dayFilter(cached);
+        }
         const exact = await offlineStore.readSnapshot<AttendanceRecord[]>(JSON.stringify(queryKey));
         if (exact !== undefined) return exact;
         throw new Error('OFFLINE_CACHE_MISS');
