@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './contexts/AuthContext';
@@ -25,6 +26,12 @@ const queryClient = new QueryClient({
 });
 
 export default function App() {
+  useEffect(() => {
+    const refreshAfterOfflineSync = () => { void queryClient.invalidateQueries(); };
+    window.addEventListener('hazri:offline-synced', refreshAfterOfflineSync);
+    return () => window.removeEventListener('hazri:offline-synced', refreshAfterOfflineSync);
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
