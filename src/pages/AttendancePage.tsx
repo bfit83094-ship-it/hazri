@@ -17,7 +17,6 @@ import {
   useUpsertAttendance,
 } from '../hooks/useAttendance';
 import { useClasses } from '../hooks/useClasses';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useStudents } from '../hooks/useStudents';
 import { getTodayISO, isFutureISO } from '../lib/date';
 import { computeAttendanceSummary } from '../lib/grades';
@@ -50,7 +49,6 @@ export const AttendancePage: React.FC = () => {
   const upsertMutation = useUpsertAttendance(date);
   const markAllMutation = useMarkAllPresent(date);
 
-  const isOnline = useOnlineStatus();
   const isFuture = isFutureISO(date);
   const actionsDisabled = isFuture;
 
