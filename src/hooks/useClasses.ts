@@ -11,7 +11,10 @@ export function useClasses() {
 
   return useQuery<ClassItem[]>({
     queryKey: [...CLASSES_KEY, userId],
-    queryFn: () => offlineStore.getOrFetch([...CLASSES_KEY, userId], () => classesService.listClasses()),
+    queryFn: async () => {
+      try { return await offlineStore.getOrFetch([...CLASSES_KEY, userId], () => classesService.listClasses()); }
+      catch (error) { const cached = await offlineStore.readSnapshot<ClassItem[]>(JSON.stringify([...CLASSES_KEY, userId])); if (cached !== undefined) return cached; throw error; }
+    },
     enabled: Boolean(userId),
   });
 }
