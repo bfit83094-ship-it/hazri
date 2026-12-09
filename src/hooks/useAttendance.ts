@@ -108,7 +108,7 @@ export function useUpsertAttendance(date: string) {
 
       if (!navigator.onLine) {
         const next = qc.getQueryData<AttendanceRecord[]>(queryKey) ?? [];
-        await offlineStore.saveSnapshot(queryKey, next);
+        await offlineStore.saveSnapshot(JSON.stringify(queryKey), next);
         const masterKey = JSON.stringify([...ATTENDANCE_KEY, 'all', userId]);
         const master = await offlineStore.readSnapshot<AttendanceRecord[]>(masterKey) ?? [];
         const changed = next.find((row) => row.student_id === studentId);
@@ -119,7 +119,7 @@ export function useUpsertAttendance(date: string) {
     onError: async (_err, _vars, context) => {
       if (context?.previous) {
         qc.setQueryData(queryKey, context.previous);
-        if (!navigator.onLine) await offlineStore.saveSnapshot(queryKey, context.previous);
+        if (!navigator.onLine) await offlineStore.saveSnapshot(JSON.stringify(queryKey), context.previous);
       }
     },
     onSettled: () => {
@@ -151,7 +151,7 @@ export function useMarkAllPresent(date: string) {
       }
       qc.setQueryData(key, next);
       if (!navigator.onLine) {
-        await offlineStore.saveSnapshot(key, next);
+        await offlineStore.saveSnapshot(JSON.stringify(key), next);
         const masterKey = JSON.stringify([...ATTENDANCE_KEY, 'all', userId]);
         const master = await offlineStore.readSnapshot<AttendanceRecord[]>(masterKey) ?? [];
         const merged = [...master];
