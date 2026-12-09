@@ -39,6 +39,8 @@ export function useOnlineStatus(): boolean {
     const onOnline = () => { void checkSupabase(); };
     const onOffline = () => { if (active) setIsOnline(false); };
     const onFocus = () => { void checkSupabase(); };
+    const onBackendConnected = () => { if (active) setIsOnline(true); };
+    const onBackendUnavailable = () => { if (active) setIsOnline(false); };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') void checkSupabase();
     };
@@ -46,6 +48,8 @@ export function useOnlineStatus(): boolean {
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('focus', onFocus);
+    window.addEventListener('hazri:supabase-connected', onBackendConnected);
+    window.addEventListener('hazri:supabase-unavailable', onBackendUnavailable);
     document.addEventListener('visibilitychange', onVisibility);
     void checkSupabase();
 
@@ -54,6 +58,8 @@ export function useOnlineStatus(): boolean {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('hazri:supabase-connected', onBackendConnected);
+      window.removeEventListener('hazri:supabase-unavailable', onBackendUnavailable);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
