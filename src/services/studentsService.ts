@@ -37,7 +37,7 @@ export const studentsService = {
   async createStudent(userId: string, input: StudentInput): Promise<Student> {
     if (!isSupabaseConfigured || !supabase) return previewStore.createStudent(input);
     const payload: Student = { id: localId(), user_id: userId, class_id: input.class_id, name: input.name.trim(), father_name: input.father_name?.trim() || null, roll_no: input.roll_no?.trim() || null, phone: input.phone?.trim() || null, is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
-    if (!navigator.onLine) { await offlineStore.enqueue({ table: 'students', operation: 'insert', payload }); await saveStudentSnapshot(payload); return payload; }
+    if (!navigator.onLine) { await offlineStore.enqueue({ table: 'students', operation: 'insert', payload: { ...payload } }); await saveStudentSnapshot(payload); return payload; }
     const { data, error } = await supabase.from('students').insert(payload).select(columns).single(); if (error) throw error; await saveStudentSnapshot(data); return data;
   },
   async updateStudent(id: string, input: Partial<StudentInput> & { is_active?: boolean }): Promise<Student> {
@@ -63,7 +63,7 @@ export const studentsService = {
       const next = { ...student, ...payload, updated_at: new Date().toISOString() } as Student;
       const pending = await offlineStore.pending();
       const queued = pending.find((w) => w.table === 'students' && w.operation === 'insert' && w.payload.id === id);
-      if (queued) { await offlineStore.cancelQueued(id, 'students'); await offlineStore.enqueue({ table: 'students', operation: 'insert', payload: next }); }
+      if (queued) { await offlineStore.cancelQueued(id, 'students'); await offlineStore.enqueue({ table: 'students', operation: 'insert', payload: { ...next } }); }
       else await offlineStore.enqueue({ table: 'students', operation: 'update', payload: { id, user_id: student.user_id, ...payload } });
       await saveStudentSnapshot(next); return next;
     }
