@@ -42,7 +42,7 @@ export function useStudents(filters: StudentFilters = {}) {
         if (navigator.onLine && userId) {
           // Refresh the full local dataset in the background, then update this
           // filtered query without making the page wait for Supabase.
-          void withOfflineTimeout(studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) }, userId))
+          void withOfflineTimeout(studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) }, userId ?? undefined))
             .then(async (freshRows) => {
               await offlineStore.saveVerifiedSnapshot(masterKey, freshRows);
               const freshFiltered = filterStudents(freshRows, filters);
@@ -64,7 +64,7 @@ export function useStudents(filters: StudentFilters = {}) {
         return exactCached;
       }
       if (!navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
-      const freshRows = await withOfflineTimeout(studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) }, userId));
+      const freshRows = await withOfflineTimeout(studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) }, userId ?? undefined));
       await offlineStore.saveVerifiedSnapshot(masterKey, freshRows);
       const freshFiltered = filterStudents(freshRows, filters);
       await offlineStore.saveSnapshot(JSON.stringify(queryKey), freshFiltered);
@@ -95,7 +95,7 @@ export function useStudent(studentId: string | undefined) {
             const rows = await offlineStore.readSnapshot<Student[]>(masterKey) ?? [];
             const nextRows = rows.filter((student) => student.id !== studentId);
             if (freshStudent) nextRows.push(freshStudent);
-            await offlineStore.saveSnapshot(masterKey, nextRows);
+            await offlineStore.saveVerifiedSnapshot(masterKey, nextRows);
             window.dispatchEvent(new CustomEvent('hazri:offline-cache-updated', {
               detail: { key: detailKey, value: freshStudent },
             }));
