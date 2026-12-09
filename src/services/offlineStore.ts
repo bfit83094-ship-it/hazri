@@ -89,6 +89,33 @@ const ownerFor = (write: Pick<PendingWrite, 'table' | 'payload'>) => {
   return typeof owner === 'string' ? owner : undefined;
 };
 
+async function inferLegacyOwner(write: PendingWrite): Promise<string | undefined> {
+  const snapshots = await offlineStore.readAllSnapshots();
+  const owners = new Set<string>();
+  for (const item of snapshots) {
+    if (typeof item.key !== 'string') continue;
+    try {
+      const key = JSON.parse(item.key) as unknown[];
+      if ((key[0] === 'students' || key[0] === 'classes' || key[0] === 'attendance' || key[0] === 'lesson_records') && typeof key[1] === 'string') {
+        owners.add(key[1]);
+      }
+    } catch {
+      // Ignore snapshots with non-JSON keys from older versions.
+    }
+    if (write.table === 'students' && item.key.startsWith('["students",')) {
+      const found = (item.value as Array<{ id?: string; user_id?: string }>).find((row) => row.id === write.payload.id);
+      if (found?.user_id) return found.user_id;
+    }
+    if (write.table === 'classes' && item.key.startsWith('["classes",')) {
+      const found = (item.value as Array<{ id?: string; user_id?: string }>).find((row) => row.id === write.payload.id);
+      if (found?.user_id) return found.user_id;
+    }
+  }
+  // For legacy deletes the row may already have been removed locally. Infer only
+  // when this browser has snapshots for exactly one account; otherwise fail closed.
+  return owners.size === 1 ? [...owners][0] : undefined;
+}
+
 function scheduleRetry(delay: number) {
   if (typeof window === 'undefined') return;
   if (retryTimer) clearTimeout(retryTimer);
@@ -229,7 +256,7 @@ export const offlineStore = {
 
       const writes = await offlineStore.pending();
       for (const write of writes) {
-        const ownerId = write.ownerId ?? ownerFor(write);
+        const ownerId = write.ownerId ?? ownerFor(write) ?? await inferLegacyOwner(write);
         // Keep another account's queued data isolated until that same account signs in again.
         if (!ownerId || ownerId !== currentUserId) continue;
 
