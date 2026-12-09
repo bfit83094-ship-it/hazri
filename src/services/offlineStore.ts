@@ -1,10 +1,21 @@
 import { supabase } from '../lib/supabase';
 
 const DB_NAME = 'hazri-offline-v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const SNAPSHOTS = 'snapshots';
 const OUTBOX = 'outbox';
+const META = 'meta';
 const MAX_RETRY_MS = 5 * 60 * 1000;
+
+export interface OfflineSyncStatus {
+  pending: number;
+  pendingUploads: number;
+  pendingUpdates: number;
+  pendingDeletions: number;
+  failedOperations: number;
+  lastSuccessfulSync: string | null;
+  lastError: string | null;
+}
 
 export interface PendingWrite {
   id: string;
@@ -30,6 +41,7 @@ function openDb(): Promise<IDBDatabase> {
       const db = request.result;
       if (!db.objectStoreNames.contains(SNAPSHOTS)) db.createObjectStore(SNAPSHOTS);
       if (!db.objectStoreNames.contains(OUTBOX)) db.createObjectStore(OUTBOX, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(META)) db.createObjectStore(META);
     };
     request.onsuccess = () => {
       const db = request.result;
@@ -139,6 +151,21 @@ export const offlineStore = {
     return rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   },
 
+  async getSyncStatus(): Promise<OfflineSyncStatus> {
+    const rows = await offlineStore.pending();
+    const meta = await withStore<{ lastSuccessfulSync?: string } | undefined>(META, 'readonly', (store) => store.get('sync'));
+    const failed = rows.filter((row) => (row.attempts ?? 0) > 0);
+    return {
+      pending: rows.length,
+      pendingUploads: rows.filter((row) => row.operation === 'insert' || row.operation === 'upsert').length,
+      pendingUpdates: rows.filter((row) => row.operation === 'update').length,
+      pendingDeletions: rows.filter((row) => row.operation === 'delete').length,
+      failedOperations: failed.length,
+      lastSuccessfulSync: meta?.lastSuccessfulSync ?? null,
+      lastError: failed.at(-1)?.lastError ?? null,
+    };
+  },
+
   async cancelQueued(recordId: string, table: PendingWrite['table']): Promise<void> {
     const rows = await offlineStore.pending();
     await Promise.all(rows
@@ -173,7 +200,11 @@ export const offlineStore = {
       // getUser() verifies the cached session with Supabase before sending queued writes.
       const { data: authData, error: authError } = await supabase.auth.getUser();
       const currentUserId = authData.user?.id;
-      if (authError || !currentUserId) return 0;
+      if (authError || !currentUserId) {
+        dispatchSyncError(authError?.message ?? 'SUPABASE_SESSION_NOT_VERIFIED');
+        return 0;
+      }
+      await withStore(META, 'readwrite', (store) => store.put({ lastSuccessfulSync: new Date().toISOString() }, 'sync'));
 
       const writes = await offlineStore.pending();
       for (const write of writes) {
