@@ -3,6 +3,7 @@ import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { previewStore } from '../services/previewStore';
 import { warmOfflineData } from '../services/offlineBootstrap';
+import { offlineStore } from '../services/offlineStore';
 
 interface AuthContextValue {
   session: Session | null;
@@ -90,6 +91,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
     warm();
+    if (session?.user.id && navigator.onLine) void offlineStore.sync();
     window.addEventListener('online', warm);
     return () => window.removeEventListener('online', warm);
   }, [session?.user.id]);
