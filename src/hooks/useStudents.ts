@@ -107,10 +107,10 @@ export function useStudent(studentId: string | undefined) {
       }
       if (exactCached !== undefined) return exactCached;
       if (!navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
-      const freshStudent = studentId ? await withOfflineTimeout(studentsService.getStudentById(studentId, userId)) : null;
+      const freshStudent = studentId ? await withOfflineTimeout(studentsService.getStudentById(studentId, userId ?? undefined)) : null;
       if (freshStudent) {
         const rows = await offlineStore.readSnapshot<Student[]>(masterKey) ?? [];
-        await offlineStore.saveSnapshot(masterKey, [...rows.filter((student) => student.id !== freshStudent.id), freshStudent]);
+        await offlineStore.saveVerifiedSnapshot(masterKey, [...rows.filter((student) => student.id !== freshStudent.id), freshStudent]);
       }
       await offlineStore.saveSnapshot(JSON.stringify(detailKey), freshStudent);
       return freshStudent;
