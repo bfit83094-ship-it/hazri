@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, CloudUpload, RefreshCw, Wifi, WifiOff } from 'lucide-react';
-import { offlineStore, type OfflineSyncStatus } from '../services/offlineStore';
+import { offlineStore, type OfflineSyncStatus, type OfflineCacheDiagnostics } from '../services/offlineStore';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 const emptyStatus: OfflineSyncStatus = {
@@ -18,13 +18,16 @@ export const OfflineSyncPanel: React.FC = () => {
   const browserOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
   const connectionLabel = !browserOnline ? 'انٹرنیٹ بند' : isOnline ? 'Supabase سے رابطہ موجود' : 'Supabase سرور دستیاب نہیں';
   const [status, setStatus] = useState<OfflineSyncStatus>(emptyStatus);
+  const [cache, setCache] = useState<OfflineCacheDiagnostics>({ database: 'unavailable', students: 0, classes: 0, attendance: 0, lessonRecords: 0, error: null });
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      setStatus(await offlineStore.getSyncStatus());
+      const [nextStatus, nextCache] = await Promise.all([offlineStore.getSyncStatus(), offlineStore.getCacheDiagnostics()]);
+      setStatus(nextStatus);
+      setCache(nextCache);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'LOCAL_SYNC_STATUS_UNAVAILABLE');
     } finally {
@@ -83,6 +86,20 @@ export const OfflineSyncPanel: React.FC = () => {
           {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
           {connectionLabel}
         </span>
+      </div>
+
+      <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-bold text-[#334155]">مقامی ڈیٹا کی جانچ</p>
+          <span className={`text-xs font-bold ${cache.database === 'ready' ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>{cache.database === 'ready' ? 'IndexedDB تیار' : 'IndexedDB دستیاب نہیں'}</span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-[#475569]">
+          <span>طلبہ: <b>{cache.students}</b></span>
+          <span>درجے: <b>{cache.classes}</b></span>
+          <span>حاضری: <b>{cache.attendance}</b></span>
+          <span>سبق: <b>{cache.lessonRecords}</b></span>
+        </div>
+        {cache.error && <p role="alert" className="text-xs text-[#B91C1C]">{cache.error}</p>}
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
