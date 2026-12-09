@@ -152,8 +152,14 @@ export const offlineStore = {
   },
 
   async getSyncStatus(): Promise<OfflineSyncStatus> {
-    const rows = await offlineStore.pending();
-    const meta = await withStore<{ lastSuccessfulSync?: string } | undefined>(META, 'readonly', (store) => store.get('sync'));
+    const { data: sessionData } = supabase ? await supabase.auth.getSession() : { data: { session: null } };
+    const currentUserId = sessionData.session?.user.id;
+    const rows = currentUserId
+      ? (await offlineStore.pending()).filter((row) => (row.ownerId ?? ownerFor(row)) === currentUserId)
+      : [];
+    const meta = currentUserId
+      ? await withStore<{ lastSuccessfulSync?: string } | undefined>(META, 'readonly', (store) => store.get(`sync:${currentUserId}`))
+      : undefined;
     const failed = rows.filter((row) => (row.attempts ?? 0) > 0);
     return {
       pending: rows.length,
@@ -204,7 +210,7 @@ export const offlineStore = {
         dispatchSyncError(authError?.message ?? 'SUPABASE_SESSION_NOT_VERIFIED');
         return 0;
       }
-      await withStore(META, 'readwrite', (store) => store.put({ lastSuccessfulSync: new Date().toISOString() }, 'sync'));
+      let syncFailed = false;
 
       const writes = await offlineStore.pending();
       for (const write of writes) {
@@ -251,6 +257,7 @@ export const offlineStore = {
           synced += 1;
           if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:offline-queue-changed'));
         } catch (error) {
+          syncFailed = true;
           const attempts = (write.attempts ?? 0) + 1;
           const delay = Math.min(1000 * (2 ** Math.min(attempts, 8)), MAX_RETRY_MS);
           const message = error instanceof Error ? error.message : 'SYNC_FAILED';
@@ -268,6 +275,9 @@ export const offlineStore = {
         }
       }
 
+      if (!syncFailed) {
+        await withStore(META, 'readwrite', (store) => store.put({ lastSuccessfulSync: new Date().toISOString() }, `sync:${currentUserId}`));
+      }
       if (synced > 0 && typeof window !== 'undefined') {
         window.dispatchEvent(new Event('hazri:offline-synced'));
       }
