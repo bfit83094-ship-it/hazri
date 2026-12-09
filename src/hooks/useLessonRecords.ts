@@ -12,17 +12,27 @@ export function useLessonsByDate(date: string) {
   return useQuery<LessonRecord[]>({
     queryKey: [...LESSONS_KEY, 'byDate', userId, date],
     queryFn: async () => {
+      const queryKey = [...LESSONS_KEY, 'byDate', userId, date];
+      const masterKey = JSON.stringify([...LESSONS_KEY, 'all', userId]);
       if (!navigator.onLine) {
-        const cached = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify([...LESSONS_KEY, 'all', userId]));
-        if (!cached) throw new Error('OFFLINE_CACHE_MISS');
-        return cached.filter((record) => record.record_date === date);
+        const cached = await offlineStore.readSnapshot<LessonRecord[]>(masterKey);
+        if (cached !== undefined) return cached.filter((record) => record.record_date === date);
+        const exact = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify(queryKey));
+        if (exact !== undefined) return exact;
+        throw new Error('OFFLINE_CACHE_MISS');
       }
+      const fetchAndCache = async () => {
+        const rows = await lessonRecordsService.listByDate(date);
+        const master = await offlineStore.readSnapshot<LessonRecord[]>(masterKey) ?? [];
+        await offlineStore.saveSnapshot(masterKey, [...master.filter((record) => record.record_date !== date), ...rows]);
+        return rows;
+      };
       try {
-        return await offlineStore.getOrFetch([...LESSONS_KEY, 'byDate', userId, date], () => lessonRecordsService.listByDate(date));
+        return await offlineStore.getOrFetch(queryKey, fetchAndCache);
       } catch (error) {
-        const cached = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify([...LESSONS_KEY, 'all', userId]));
-        if (!cached) throw error;
-        return cached.filter((record) => record.record_date === date);
+        const cached = await offlineStore.readSnapshot<LessonRecord[]>(masterKey);
+        if (cached !== undefined) return cached.filter((record) => record.record_date === date);
+        throw error;
       }
     },
     enabled: Boolean(userId && date),
@@ -35,17 +45,28 @@ export function useStudentLessonsByDate(studentId: string | undefined, date: str
   return useQuery<LessonRecord[]>({
     queryKey: [...LESSONS_KEY, 'byStudentDate', userId, studentId, date],
     queryFn: async () => {
+      const queryKey = [...LESSONS_KEY, 'byStudentDate', userId, studentId, date];
+      const masterKey = JSON.stringify([...LESSONS_KEY, 'all', userId]);
+      const filterRows = (rows: LessonRecord[]) => rows.filter((record) => record.student_id === studentId && record.record_date === date);
       if (!navigator.onLine) {
-        const cached = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify([...LESSONS_KEY, 'all', userId]));
-        if (!cached) throw new Error('OFFLINE_CACHE_MISS');
-        return cached.filter((record) => record.student_id === studentId && record.record_date === date);
+        const cached = await offlineStore.readSnapshot<LessonRecord[]>(masterKey);
+        if (cached !== undefined) return filterRows(cached);
+        const exact = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify(queryKey));
+        if (exact !== undefined) return exact;
+        throw new Error('OFFLINE_CACHE_MISS');
       }
+      const fetchAndCache = async () => {
+        const rows = studentId ? await lessonRecordsService.getByStudentAndDate(studentId, date) : [];
+        const master = await offlineStore.readSnapshot<LessonRecord[]>(masterKey) ?? [];
+        await offlineStore.saveSnapshot(masterKey, [...master.filter((record) => !(record.student_id === studentId && record.record_date === date)), ...rows]);
+        return rows;
+      };
       try {
-        return await offlineStore.getOrFetch([...LESSONS_KEY, 'byStudentDate', userId, studentId, date], () => studentId ? lessonRecordsService.getByStudentAndDate(studentId, date) : Promise.resolve([]));
+        return await offlineStore.getOrFetch(queryKey, fetchAndCache);
       } catch (error) {
-        const cached = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify([...LESSONS_KEY, 'all', userId]));
-        if (!cached) throw error;
-        return cached.filter((record) => record.student_id === studentId && record.record_date === date);
+        const cached = await offlineStore.readSnapshot<LessonRecord[]>(masterKey);
+        if (cached !== undefined) return filterRows(cached);
+        throw error;
       }
     },
     enabled: Boolean(userId && studentId && date),
@@ -62,17 +83,31 @@ export function useStudentLessons(
   return useQuery<LessonRecord[]>({
     queryKey: [...LESSONS_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null],
     queryFn: async () => {
+      const queryKey = [...LESSONS_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null];
+      const masterKey = JSON.stringify([...LESSONS_KEY, 'all', userId]);
+      const filterRows = (rows: LessonRecord[]) => rows
+        .filter((record) => record.student_id === studentId && (!startDate || record.record_date >= startDate) && (!endDate || record.record_date <= endDate))
+        .sort((a, b) => b.record_date.localeCompare(a.record_date));
       if (!navigator.onLine) {
-        const cached = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify([...LESSONS_KEY, 'all', userId]));
-        if (!cached) throw new Error('OFFLINE_CACHE_MISS');
-        return cached.filter((record) => record.student_id === studentId && (!startDate || record.record_date >= startDate) && (!endDate || record.record_date <= endDate)).sort((a, b) => b.record_date.localeCompare(a.record_date));
+        const cached = await offlineStore.readSnapshot<LessonRecord[]>(masterKey);
+        if (cached !== undefined) return filterRows(cached);
+        const exact = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify(queryKey));
+        if (exact !== undefined) return exact;
+        throw new Error('OFFLINE_CACHE_MISS');
       }
+      const fetchAndCache = async () => {
+        const rows = studentId ? await lessonRecordsService.listByStudent(studentId, startDate, endDate) : [];
+        const master = await offlineStore.readSnapshot<LessonRecord[]>(masterKey) ?? [];
+        const merged = master.filter((record) => !(record.student_id === studentId && (!startDate || record.record_date >= startDate) && (!endDate || record.record_date <= endDate)));
+        await offlineStore.saveSnapshot(masterKey, [...merged, ...rows]);
+        return rows;
+      };
       try {
-        return await offlineStore.getOrFetch([...LESSONS_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null], () => studentId ? lessonRecordsService.listByStudent(studentId, startDate, endDate) : Promise.resolve([]));
+        return await offlineStore.getOrFetch(queryKey, fetchAndCache);
       } catch (error) {
-        const cached = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify([...LESSONS_KEY, 'all', userId]));
-        if (!cached) throw error;
-        return cached.filter((record) => record.student_id === studentId && (!startDate || record.record_date >= startDate) && (!endDate || record.record_date <= endDate)).sort((a, b) => b.record_date.localeCompare(a.record_date));
+        const cached = await offlineStore.readSnapshot<LessonRecord[]>(masterKey);
+        if (cached !== undefined) return filterRows(cached);
+        throw error;
       }
     },
     enabled: Boolean(userId && studentId),
