@@ -21,7 +21,6 @@ import { StudentRow } from '../components/StudentRow';
 import { useT } from '../contexts/LanguageContext';
 import { useToast } from '../contexts/ToastContext';
 import { useClasses } from '../hooks/useClasses';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   useCreateStudent,
   useDeleteStudent,
@@ -31,7 +30,6 @@ import {
 import type { Student, StudentInput } from '../types/db';
 
 export const StudentsPage: React.FC = () => {
-  const isOnline = useOnlineStatus();
   const { showToast } = useToast();
   const t = useT();
   const [search, setSearch] = useState('');
@@ -132,7 +130,7 @@ export const StudentsPage: React.FC = () => {
           </Link>
           <button
             type="button"
-            disabled={!isOnline}
+            
             onClick={openAddSheet}
             className="hidden md:inline-flex min-h-[40px] px-3.5 rounded-xl bg-[#0F766E] text-white text-xs font-bold items-center gap-1.5 hover:bg-[#115E59] whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
           >
