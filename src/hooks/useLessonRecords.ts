@@ -95,6 +95,10 @@ export function useUpsertLessonRecord() {
         const next = [...current.filter((item) => item.lesson_type !== input.lesson_type), record];
         qc.setQueryData(key, next);
         await offlineStore.saveSnapshot(key, next);
+        const masterKey = JSON.stringify([...LESSONS_KEY, 'all', userId]);
+        const master = await offlineStore.readSnapshot<LessonRecord[]>(masterKey) ?? [];
+        const merged = [...master.filter((item) => !(item.student_id === input.student_id && item.record_date === input.record_date && item.lesson_type === input.lesson_type)), record];
+        await offlineStore.saveSnapshot(masterKey, merged);
       } else {
         qc.invalidateQueries({ queryKey: LESSONS_KEY });
       }
