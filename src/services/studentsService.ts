@@ -50,7 +50,14 @@ export const studentsService = {
     if (input.phone !== undefined) payload.phone = input.phone?.trim() || null;
     if (input.is_active !== undefined) payload.is_active = input.is_active;
     if (!navigator.onLine) {
-      const student = await studentsService.getStudentById(id);
+      const snapshots = await offlineStore.readAllSnapshots();
+      let student: Student | undefined;
+      for (const item of snapshots) {
+        if (typeof item.key === 'string' && item.key.startsWith('["students",')) {
+          student = (item.value as Student[]).find((row) => row.id === id);
+          if (student) break;
+        }
+      }
       if (!student) throw new Error('STUDENT_NOT_FOUND');
       const next = { ...student, ...payload, updated_at: new Date().toISOString() } as Student;
       const pending = await offlineStore.pending();
@@ -69,7 +76,14 @@ export const studentsService = {
       const row = pending.find((w) => w.table === 'students' && w.payload.id === id);
       if (row?.operation === 'insert') await offlineStore.cancelQueued(id, 'students');
       else await offlineStore.enqueue({ table: 'students', operation: 'delete', payload: { id } });
-      const userId = row?.payload.user_id as string | undefined;
+      let userId = row?.payload.user_id as string | undefined;
+      if (!userId) {
+        const snapshots = await offlineStore.readAllSnapshots();
+        for (const item of snapshots) if (typeof item.key === 'string' && item.key.startsWith('["students",')) {
+          const found = (item.value as Student[]).find((student) => student.id === id);
+          if (found) { userId = found.user_id; break; }
+        }
+      }
       if (userId) {
         const fake = { id, user_id: userId } as Student;
         await saveStudentSnapshot(fake, true);
