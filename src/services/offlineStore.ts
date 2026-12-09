@@ -31,6 +31,7 @@ export interface PendingWrite {
 }
 
 let syncInProgress = false;
+let lastCreatedAt = 0;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 function openDb(): Promise<IDBDatabase> {
@@ -175,13 +176,14 @@ export const offlineStore = {
   },
 
   async enqueue(write: Omit<PendingWrite, 'id' | 'createdAt' | 'ownerId' | 'attempts' | 'nextAttemptAt' | 'lastError'>): Promise<void> {
+    lastCreatedAt = Math.max(Date.now(), lastCreatedAt + 1);
     const item: PendingWrite = {
       ...write,
       ownerId: ownerFor(write),
       id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(lastCreatedAt).toISOString(),
       attempts: 0,
     };
     if (!item.ownerId) throw new Error('OFFLINE_WRITE_OWNER_MISSING');
@@ -254,7 +256,7 @@ export const offlineStore = {
       const currentUserId = authData.user?.id;
       if (authError || !currentUserId) {
         dispatchSyncError(authError?.message ?? 'SUPABASE_SESSION_NOT_VERIFIED');
-        scheduleRetry(5000);
+        scheduleRetry(15000);
         return 0;
       }
       let syncFailed = false;
