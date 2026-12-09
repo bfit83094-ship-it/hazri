@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { studentsService, type StudentFilters } from '../services/studentsService';
-import { offlineStore } from '../services/offlineStore';
+import { offlineStore, withOfflineTimeout } from '../services/offlineStore';
 import type { Student, StudentInput } from '../types/db';
 
 export const STUDENTS_KEY = ['students'] as const;
@@ -23,13 +23,23 @@ export function useStudents(filters: StudentFilters = {}) {
       const queryKey = [...STUDENTS_KEY, userId, filters];
       const masterKey = JSON.stringify([...STUDENTS_KEY, userId, { includeArchived: Boolean(filters.includeArchived) }]);
       const cached = await offlineStore.readSnapshot<Student[]>(masterKey);
+      const exactCached = await offlineStore.readSnapshot<Student[]>(JSON.stringify(queryKey));
 
       if (cached !== undefined) {
         const localRows = filterStudents(cached, filters);
+        if (navigator.onLine && userId && cached.length === 0) {
+          // A previous release could have cached an empty RLS response before
+          // auth restoration. Revalidate that false-empty cache with a deadline.
+          const freshRows = await withOfflineTimeout(studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) }, userId));
+          await offlineStore.saveSnapshot(masterKey, freshRows);
+          const freshFiltered = filterStudents(freshRows, filters);
+          await offlineStore.saveSnapshot(JSON.stringify(queryKey), freshFiltered);
+          return freshFiltered;
+        }
         if (navigator.onLine && userId) {
           // Refresh the full local dataset in the background, then update this
           // filtered query without making the page wait for Supabase.
-          void studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) })
+          void withOfflineTimeout(studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) }, userId))
             .then(async (freshRows) => {
               await offlineStore.saveSnapshot(masterKey, freshRows);
               const freshFiltered = filterStudents(freshRows, filters);
@@ -44,8 +54,9 @@ export function useStudents(filters: StudentFilters = {}) {
         return localRows;
       }
 
+      if (exactCached !== undefined) return exactCached;
       if (!navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
-      const freshRows = await studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) });
+      const freshRows = await withOfflineTimeout(studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) }, userId));
       await offlineStore.saveSnapshot(masterKey, freshRows);
       const freshFiltered = filterStudents(freshRows, filters);
       await offlineStore.saveSnapshot(JSON.stringify(queryKey), freshFiltered);
@@ -67,7 +78,7 @@ export function useStudent(studentId: string | undefined) {
       if (cached !== undefined) {
         const localStudent = cached.find((student) => student.id === studentId) ?? null;
         if (navigator.onLine && userId && studentId) {
-          void studentsService.getStudentById(studentId).then(async (freshStudent) => {
+          void withOfflineTimeout(studentsService.getStudentById(studentId, userId)).then(async (freshStudent) => {
             const rows = await offlineStore.readSnapshot<Student[]>(masterKey) ?? [];
             const nextRows = rows.filter((student) => student.id !== studentId);
             if (freshStudent) nextRows.push(freshStudent);
@@ -82,7 +93,9 @@ export function useStudent(studentId: string | undefined) {
         return localStudent;
       }
       if (!navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
-      const freshStudent = studentId ? await studentsService.getStudentById(studentId) : null;
+      const exactCached = await offlineStore.readSnapshot<Student | null>(JSON.stringify(detailKey));
+      if (exactCached !== undefined) return exactCached;
+      const freshStudent = studentId ? await withOfflineTimeout(studentsService.getStudentById(studentId, userId)) : null;
       if (freshStudent) {
         const rows = await offlineStore.readSnapshot<Student[]>(masterKey) ?? [];
         await offlineStore.saveSnapshot(masterKey, [...rows.filter((student) => student.id !== freshStudent.id), freshStudent]);
