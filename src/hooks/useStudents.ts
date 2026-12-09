@@ -30,7 +30,7 @@ export function useStudents(filters: StudentFilters = {}) {
         if (navigator.onLine && userId && cached.length === 0) {
           // A previous release could have cached an empty RLS response before
           // auth restoration. Revalidate that false-empty cache with a deadline.
-          const freshRows = await withOfflineTimeout(studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) }, userId));
+          const freshRows = await withOfflineTimeout(studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) }, userId ?? undefined));
           await offlineStore.saveSnapshot(masterKey, freshRows);
           const freshFiltered = filterStudents(freshRows, filters);
           await offlineStore.saveSnapshot(JSON.stringify(queryKey), freshFiltered);
@@ -78,7 +78,7 @@ export function useStudent(studentId: string | undefined) {
       if (cached !== undefined) {
         const localStudent = cached.find((student) => student.id === studentId) ?? null;
         if (navigator.onLine && userId && studentId) {
-          void withOfflineTimeout(studentsService.getStudentById(studentId, userId)).then(async (freshStudent) => {
+          void withOfflineTimeout(studentsService.getStudentById(studentId, userId ?? undefined)).then(async (freshStudent) => {
             const rows = await offlineStore.readSnapshot<Student[]>(masterKey) ?? [];
             const nextRows = rows.filter((student) => student.id !== studentId);
             if (freshStudent) nextRows.push(freshStudent);
