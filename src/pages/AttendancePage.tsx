@@ -52,7 +52,7 @@ export const AttendancePage: React.FC = () => {
 
   const isOnline = useOnlineStatus();
   const isFuture = isFutureISO(date);
-  const actionsDisabled = isFuture || !isOnline;
+  const actionsDisabled = isFuture;
 
   const classMap = useMemo(() => {
     const map = new Map<string, string>();
