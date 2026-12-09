@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
+const CONNECTIVITY_TIMEOUT_MS = 5000;
+const RECHECK_INTERVAL_MS = 15000;
+
 /**
- * This reports usable Supabase connectivity, not just navigator.onLine.
- * The browser flag is only a fast first signal; a server-verified session
- * is required before the app claims its backend is reachable.
+ * Android WebView/Chrome may keep navigator.onLine=true while the internet
+ * route is unusable. Verify the Supabase session with a short timeout and
+ * fail closed to offline instead of leaving the header stuck in "online".
  */
 export function useOnlineStatus(): boolean {
   const [isOnline, setIsOnline] = useState<boolean>(
-    typeof navigator !== 'undefined' ? navigator.onLine : true
+    typeof navigator !== 'undefined' ? navigator.onLine : false
   );
 
   useEffect(() => {
@@ -21,17 +24,25 @@ export function useOnlineStatus(): boolean {
         return;
       }
       if (!supabase) {
-        if (active) setIsOnline(true);
+        if (active) setIsOnline(false);
         return;
       }
       if (checking) return;
       checking = true;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
-        const { data, error } = await supabase.auth.getUser();
-        if (active) setIsOnline(!error && Boolean(data.user));
+        const result = await Promise.race([
+          supabase.auth.getUser(),
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => reject(new Error('CONNECTIVITY_CHECK_TIMEOUT')), CONNECTIVITY_TIMEOUT_MS);
+          }),
+        ]);
+        if (active) setIsOnline(!result.error && Boolean(result.data.user));
       } catch {
         if (active) setIsOnline(false);
+        if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:supabase-unavailable'));
       } finally {
+        if (timeout) clearTimeout(timeout);
         checking = false;
       }
     };
@@ -39,7 +50,7 @@ export function useOnlineStatus(): boolean {
     const onOnline = () => { void checkSupabase(); };
     const onOffline = () => { if (active) setIsOnline(false); };
     const onFocus = () => { void checkSupabase(); };
-    const onBackendConnected = () => { if (active) setIsOnline(true); };
+    const onBackendConnected = () => { if (active && navigator.onLine) setIsOnline(true); };
     const onBackendUnavailable = () => { if (active) setIsOnline(false); };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') void checkSupabase();
@@ -51,10 +62,12 @@ export function useOnlineStatus(): boolean {
     window.addEventListener('hazri:supabase-connected', onBackendConnected);
     window.addEventListener('hazri:supabase-unavailable', onBackendUnavailable);
     document.addEventListener('visibilitychange', onVisibility);
+    const interval = window.setInterval(() => { void checkSupabase(); }, RECHECK_INTERVAL_MS);
     void checkSupabase();
 
     return () => {
       active = false;
+      window.clearInterval(interval);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('focus', onFocus);
