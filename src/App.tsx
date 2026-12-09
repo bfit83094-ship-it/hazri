@@ -28,8 +28,16 @@ const queryClient = new QueryClient({
 export default function App() {
   useEffect(() => {
     const refreshAfterOfflineSync = () => { void queryClient.invalidateQueries(); };
+    const applyLocalCacheRefresh = (event: Event) => {
+      const detail = (event as CustomEvent<{ key: readonly unknown[]; value: unknown }>).detail;
+      if (detail?.key) queryClient.setQueryData(detail.key, detail.value);
+    };
     window.addEventListener('hazri:offline-synced', refreshAfterOfflineSync);
-    return () => window.removeEventListener('hazri:offline-synced', refreshAfterOfflineSync);
+    window.addEventListener('hazri:offline-cache-updated', applyLocalCacheRefresh);
+    return () => {
+      window.removeEventListener('hazri:offline-synced', refreshAfterOfflineSync);
+      window.removeEventListener('hazri:offline-cache-updated', applyLocalCacheRefresh);
+    };
   }, []);
 
   return (
