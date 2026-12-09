@@ -1,92 +1,47 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { Student, StudentInput } from '../types/db';
 import { previewStore } from './previewStore';
+import { offlineStore } from './offlineStore';
 
-export interface StudentFilters {
-  classId?: string;
-  includeArchived?: boolean;
-  search?: string;
+export interface StudentFilters { classId?: string; includeArchived?: boolean; search?: string; }
+const studentKey = (userId: string, archived: boolean) => JSON.stringify(['students', userId, { includeArchived: archived }]);
+const localId = () => crypto.randomUUID();
+const columns = 'id, user_id, class_id, name, father_name, roll_no, phone, is_active, created_at, updated_at';
+
+async function saveStudentSnapshot(student: Student, remove = false) {
+  const keys = await offlineStore.pending();
+  const userId = student.user_id || keys.find((w) => w.table === 'students' && w.payload.id === student.id)?.payload.user_id as string | undefined;
+  if (!userId) return;
+  for (const archived of [false, true]) {
+    const key = studentKey(userId, archived);
+    const rows = await offlineStore.readSnapshot<Student[]>(key) ?? [];
+    const filtered = rows.filter((row) => row.id !== student.id);
+    if (!remove && (archived || student.is_active)) filtered.push(student);
+    await offlineStore.saveSnapshot(key, filtered.sort((a,b)=>a.name.localeCompare(b.name)));
+  }
 }
 
 export const studentsService = {
   async listStudents(filters: StudentFilters = {}): Promise<Student[]> {
-    if (!isSupabaseConfigured || !supabase) {
-      return previewStore.listStudents(filters);
-    }
-
-    let query = supabase
-      .from('students')
-      .select(
-        'id, user_id, class_id, name, father_name, roll_no, phone, is_active, created_at, updated_at'
-      )
-      .order('name', { ascending: true });
-
-    if (!filters.includeArchived) {
-      query = query.eq('is_active', true);
-    }
-    if (filters.classId && filters.classId !== 'all') {
-      query = query.eq('class_id', filters.classId);
-    }
-    if (filters.search && filters.search.trim().length > 0) {
-      const q = filters.search.trim();
-      query = query.or(`name.ilike.%${q}%,father_name.ilike.%${q}%,roll_no.ilike.%${q}%`);
-    }
-
-    const { data, error } = await query;
-    if (error) throw error;
-    return data ?? [];
+    if (!isSupabaseConfigured || !supabase) return previewStore.listStudents(filters);
+    let query = supabase.from('students').select(columns).order('name', { ascending: true });
+    if (!filters.includeArchived) query = query.eq('is_active', true);
+    if (filters.classId && filters.classId !== 'all') query = query.eq('class_id', filters.classId);
+    if (filters.search?.trim()) { const q = filters.search.trim(); query = query.or(`name.ilike.%${q}%,father_name.ilike.%${q}%,roll_no.ilike.%${q}%`); }
+    const { data, error } = await query; if (error) throw error; return data ?? [];
   },
-
   async getStudentById(id: string): Promise<Student | null> {
-    if (!isSupabaseConfigured || !supabase) {
-      return previewStore.getStudentById(id);
-    }
-
-    const { data, error } = await supabase
-      .from('students')
-      .select(
-        'id, user_id, class_id, name, father_name, roll_no, phone, is_active, created_at, updated_at'
-      )
-      .eq('id', id)
-      .maybeSingle();
-
-    if (error) throw error;
-    return data;
+    if (!isSupabaseConfigured || !supabase) return previewStore.getStudentById(id);
+    const { data, error } = await supabase.from('students').select(columns).eq('id', id).maybeSingle(); if (error) throw error; return data;
   },
-
   async createStudent(userId: string, input: StudentInput): Promise<Student> {
-    if (!isSupabaseConfigured || !supabase) {
-      return previewStore.createStudent(input);
-    }
-
-    const { data, error } = await supabase
-      .from('students')
-      .insert({
-        user_id: userId,
-        class_id: input.class_id,
-        name: input.name.trim(),
-        father_name: input.father_name?.trim() || null,
-        roll_no: input.roll_no?.trim() || null,
-        phone: input.phone?.trim() || null,
-        is_active: true,
-      })
-      .select(
-        'id, user_id, class_id, name, father_name, roll_no, phone, is_active, created_at, updated_at'
-      )
-      .single();
-
-    if (error) throw error;
-    return data;
+    if (!isSupabaseConfigured || !supabase) return previewStore.createStudent(input);
+    const payload: Student = { id: localId(), user_id: userId, class_id: input.class_id, name: input.name.trim(), father_name: input.father_name?.trim() || null, roll_no: input.roll_no?.trim() || null, phone: input.phone?.trim() || null, is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    if (!navigator.onLine) { await offlineStore.enqueue({ table: 'students', operation: 'insert', payload }); await saveStudentSnapshot(payload); return payload; }
+    const { data, error } = await supabase.from('students').insert(payload).select(columns).single(); if (error) throw error; return data;
   },
-
-  async updateStudent(
-    id: string,
-    input: Partial<StudentInput> & { is_active?: boolean }
-  ): Promise<Student> {
-    if (!isSupabaseConfigured || !supabase) {
-      return previewStore.updateStudent(id, input);
-    }
-
+  async updateStudent(id: string, input: Partial<StudentInput> & { is_active?: boolean }): Promise<Student> {
+    if (!isSupabaseConfigured || !supabase) return previewStore.updateStudent(id, input);
     const payload: Record<string, unknown> = {};
     if (input.class_id !== undefined) payload.class_id = input.class_id;
     if (input.name !== undefined) payload.name = input.name.trim();
@@ -94,31 +49,33 @@ export const studentsService = {
     if (input.roll_no !== undefined) payload.roll_no = input.roll_no?.trim() || null;
     if (input.phone !== undefined) payload.phone = input.phone?.trim() || null;
     if (input.is_active !== undefined) payload.is_active = input.is_active;
-
-    const { data, error } = await supabase
-      .from('students')
-      .update(payload)
-      .eq('id', id)
-      .select(
-        'id, user_id, class_id, name, father_name, roll_no, phone, is_active, created_at, updated_at'
-      )
-      .single();
-
-    if (error) throw error;
-    return data;
+    if (!navigator.onLine) {
+      const student = await studentsService.getStudentById(id);
+      if (!student) throw new Error('STUDENT_NOT_FOUND');
+      const next = { ...student, ...payload, updated_at: new Date().toISOString() } as Student;
+      const pending = await offlineStore.pending();
+      const queued = pending.find((w) => w.table === 'students' && w.operation === 'insert' && w.payload.id === id);
+      if (queued) { await offlineStore.enqueue({ table: 'students', operation: 'insert', payload: next }); await offlineStore.cancelQueued(id, 'students'); }
+      else await offlineStore.enqueue({ table: 'students', operation: 'update', payload: { id, ...payload } });
+      await saveStudentSnapshot(next); return next;
+    }
+    const { data, error } = await supabase.from('students').update(payload).eq('id', id).select(columns).single(); if (error) throw error; return data;
   },
-
-  async setStudentActive(id: string, isActive: boolean): Promise<Student> {
-    return studentsService.updateStudent(id, { is_active: isActive });
-  },
-
+  async setStudentActive(id: string, isActive: boolean): Promise<Student> { return studentsService.updateStudent(id, { is_active: isActive }); },
   async deleteStudent(id: string): Promise<void> {
-    if (!isSupabaseConfigured || !supabase) {
-      previewStore.deleteStudent(id);
+    if (!isSupabaseConfigured || !supabase) { previewStore.deleteStudent(id); return; }
+    if (!navigator.onLine) {
+      const pending = await offlineStore.pending();
+      const row = pending.find((w) => w.table === 'students' && w.payload.id === id);
+      if (row?.operation === 'insert') await offlineStore.cancelQueued(id, 'students');
+      else await offlineStore.enqueue({ table: 'students', operation: 'delete', payload: { id } });
+      const userId = row?.payload.user_id as string | undefined;
+      if (userId) {
+        const fake = { id, user_id: userId } as Student;
+        await saveStudentSnapshot(fake, true);
+      }
       return;
     }
-
-    const { error } = await supabase.from('students').delete().eq('id', id);
-    if (error) throw error;
+    const { error } = await supabase.from('students').delete().eq('id', id); if (error) throw error;
   },
 };
