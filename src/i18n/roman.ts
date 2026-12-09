@@ -50,7 +50,7 @@ export const roman: I18nDictionary = {
     back: 'Wapas',
     optional: 'Ikhtiyari',
     required: 'Zaroori',
-    offlineBanner: 'Internet nahi hai — data mehfooz karne ke liye internet zaroori hai',
+    offlineBanner: 'Offline mode active hai — mehfooz data mojood hai, nayi tabdeeliyan internet wapas aane par sync hongi.',
     notFoundTitle: 'Safha nahi mila',
     notFoundBody: 'Matlooba safha mojood nahi hai.',
     goHome: 'Hazri par jayein',
