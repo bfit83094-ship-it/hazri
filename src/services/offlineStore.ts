@@ -83,21 +83,26 @@ export const offlineStore = {
     let synced = 0;
     for (const write of writes) {
       let error: { message: string } | null = null;
-      const table = supabase.from(write.table) as any;
-      if (write.operation === 'upsert') {
-        ({ error } = await table.upsert(write.payload, write.conflict ? { onConflict: write.conflict } : undefined));
-      } else if (write.operation === 'insert') {
-        ({ error } = await table.insert(write.payload));
-      } else if (write.operation === 'update') {
-        const { id, ...patch } = write.payload;
-        ({ error } = await table.update(patch).eq('id', id));
-      } else {
-        ({ error } = await table.delete().eq('id', write.payload.id));
+      try {
+        const table = supabase.from(write.table) as any;
+        if (write.operation === 'upsert') {
+          ({ error } = await table.upsert(write.payload, write.conflict ? { onConflict: write.conflict } : undefined));
+        } else if (write.operation === 'insert') {
+          ({ error } = await table.insert(write.payload));
+        } else if (write.operation === 'update') {
+          const { id, ...patch } = write.payload;
+          ({ error } = await table.update(patch).eq('id', id));
+        } else {
+          ({ error } = await table.delete().eq('id', write.payload.id));
+        }
+      } catch {
+        break;
       }
       if (error) break;
       await withStore(OUTBOX, 'readwrite', (store) => store.delete(write.id));
       synced += 1;
     }
+    if (synced > 0 && typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:offline-synced'));
     return synced;
   },
 };
