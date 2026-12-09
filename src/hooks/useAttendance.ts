@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { attendanceService } from '../services/attendanceService';
+import { offlineStore } from '../services/offlineStore';
 import type { AttendanceRecord, AttendanceStatus } from '../types/db';
 
 export const ATTENDANCE_KEY = ['attendance'] as const;
@@ -10,7 +11,7 @@ export function useAttendanceByDate(date: string) {
 
   return useQuery<AttendanceRecord[]>({
     queryKey: [...ATTENDANCE_KEY, 'byDate', userId, date],
-    queryFn: () => attendanceService.listByDate(date),
+    queryFn: () => offlineStore.getOrFetch([...ATTENDANCE_KEY, 'byDate', userId, date], () => attendanceService.listByDate(date)),
     enabled: Boolean(userId && date),
   });
 }
@@ -24,10 +25,10 @@ export function useStudentAttendance(
 
   return useQuery<AttendanceRecord[]>({
     queryKey: [...ATTENDANCE_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null],
-    queryFn: () =>
-      studentId
-        ? attendanceService.listByStudent(studentId, startDate, endDate)
-        : Promise.resolve([]),
+    queryFn: () => offlineStore.getOrFetch(
+      [...ATTENDANCE_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null],
+      () => studentId ? attendanceService.listByStudent(studentId, startDate, endDate) : Promise.resolve([])
+    ),
     enabled: Boolean(userId && studentId),
   });
 }
