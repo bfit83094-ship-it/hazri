@@ -168,6 +168,16 @@ export const offlineStore = {
     await withStore(SNAPSHOTS, 'readwrite', (store) => store.put(value, key));
   },
 
+  async saveVerifiedSnapshot<T>(key: string, value: T): Promise<void> {
+    await offlineStore.saveSnapshot(key, value);
+    await withStore(META, 'readwrite', (store) => store.put(new Date().toISOString(), `verified:${key}`));
+  },
+
+  async isSnapshotVerified(key: string): Promise<boolean> {
+    const verifiedAt = await withStore<string | undefined>(META, 'readonly', (store) => store.get(`verified:${key}`));
+    return Boolean(verifiedAt);
+  },
+
   async readSnapshot<T>(key: string): Promise<T | undefined> {
     return withStore<T | undefined>(SNAPSHOTS, 'readonly', (store) => store.get(key));
   },
@@ -182,14 +192,14 @@ export const offlineStore = {
         // Revalidate empty snapshots synchronously so the screen cannot trust a
         // stale false-empty result forever.
         const value = await withOfflineTimeout(fetcher());
-        await offlineStore.saveSnapshot(id, value);
+        await offlineStore.saveVerifiedSnapshot(id, value);
         return value;
       }
       // Return durable local data immediately. Refresh in the background so a slow
       // or unreachable Supabase request cannot hold the screen in a loading state.
       if (typeof navigator !== 'undefined' && navigator.onLine && typeof window !== 'undefined') {
         void withOfflineTimeout(fetcher()).then(async (value) => {
-          await offlineStore.saveSnapshot(id, value);
+          await offlineStore.saveVerifiedSnapshot(id, value);
           window.dispatchEvent(new CustomEvent('hazri:offline-cache-updated', {
             detail: { key: [...key], value },
           }));
@@ -201,7 +211,7 @@ export const offlineStore = {
     }
     if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
     const value = await withOfflineTimeout(fetcher());
-    await offlineStore.saveSnapshot(id, value);
+    await offlineStore.saveVerifiedSnapshot(id, value);
     return value;
   },
 
