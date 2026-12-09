@@ -6,25 +6,46 @@ import type { Student, StudentInput } from '../types/db';
 
 export const STUDENTS_KEY = ['students'] as const;
 
+function filterStudents(rows: Student[], filters: StudentFilters): Student[] {
+  return rows.filter((student) =>
+    (!filters.classId || filters.classId === 'all' || student.class_id === filters.classId) &&
+    (!filters.search || [student.name, student.father_name, student.roll_no]
+      .some((value) => value?.toLowerCase().includes(filters.search!.toLowerCase())))
+  );
+}
+
 export function useStudents(filters: StudentFilters = {}) {
   const { userId } = useAuth();
 
   return useQuery<Student[]>({
     queryKey: [...STUDENTS_KEY, userId, filters],
     queryFn: async () => {
-      const key = [...STUDENTS_KEY, userId, filters];
-      if (!navigator.onLine) {
-        const cached = await offlineStore.readSnapshot<Student[]>(JSON.stringify([...STUDENTS_KEY, userId, { includeArchived: Boolean(filters.includeArchived) }]));
-        if (!cached) throw new Error('OFFLINE_CACHE_MISS');
-        return cached.filter((student) => (!filters.classId || filters.classId === 'all' || student.class_id === filters.classId) && (!filters.search || [student.name, student.father_name, student.roll_no].some((v) => v?.toLowerCase().includes(filters.search!.toLowerCase()))));
+      const queryKey = [...STUDENTS_KEY, userId, filters];
+      const masterKey = JSON.stringify([...STUDENTS_KEY, userId, { includeArchived: Boolean(filters.includeArchived) }]);
+      const cached = await offlineStore.readSnapshot<Student[]>(masterKey);
+
+      if (cached !== undefined) {
+        const localRows = filterStudents(cached, filters);
+        if (navigator.onLine && userId) {
+          // Refresh the full local dataset in the background, then update this
+          // filtered query without making the page wait for Supabase.
+          void studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) })
+            .then(async (freshRows) => {
+              await offlineStore.saveSnapshot(masterKey, freshRows);
+              const freshFiltered = filterStudents(freshRows, filters);
+              await offlineStore.saveSnapshot(JSON.stringify(queryKey), freshFiltered);
+              window.dispatchEvent(new CustomEvent('hazri:offline-cache-updated', {
+                detail: { key: queryKey, value: freshFiltered },
+              }));
+            }).catch(() => {
+              // Keep the last known good local dataset.
+            });
+        }
+        return localRows;
       }
-      try {
-        return await offlineStore.getOrFetch(key, () => studentsService.listStudents(filters));
-      } catch (error) {
-        const cached = await offlineStore.readSnapshot<Student[]>(JSON.stringify([...STUDENTS_KEY, userId, { includeArchived: Boolean(filters.includeArchived) }]));
-        if (!cached) throw error;
-        return cached.filter((student) => (!filters.classId || filters.classId === 'all' || student.class_id === filters.classId) && (!filters.search || [student.name, student.father_name, student.roll_no].some((v) => v?.toLowerCase().includes(filters.search!.toLowerCase()))));
-      }
+
+      if (!navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
+      return offlineStore.getOrFetch(queryKey, () => studentsService.listStudents(filters));
     },
     enabled: Boolean(userId),
   });
@@ -36,18 +57,28 @@ export function useStudent(studentId: string | undefined) {
   return useQuery<Student | null>({
     queryKey: [...STUDENTS_KEY, 'detail', userId, studentId],
     queryFn: async () => {
-      if (!navigator.onLine) {
-        const cached = await offlineStore.readSnapshot<Student[]>(JSON.stringify([...STUDENTS_KEY, userId, { includeArchived: true }]));
-        if (!cached) throw new Error('OFFLINE_CACHE_MISS');
-        return cached.find((student) => student.id === studentId) ?? null;
+      const detailKey = [...STUDENTS_KEY, 'detail', userId, studentId];
+      const masterKey = JSON.stringify([...STUDENTS_KEY, userId, { includeArchived: true }]);
+      const cached = await offlineStore.readSnapshot<Student[]>(masterKey);
+      if (cached !== undefined) {
+        const localStudent = cached.find((student) => student.id === studentId) ?? null;
+        if (navigator.onLine && userId && studentId) {
+          void studentsService.getStudentById(studentId).then(async (freshStudent) => {
+            const rows = await offlineStore.readSnapshot<Student[]>(masterKey) ?? [];
+            const nextRows = rows.filter((student) => student.id !== studentId);
+            if (freshStudent) nextRows.push(freshStudent);
+            await offlineStore.saveSnapshot(masterKey, nextRows);
+            window.dispatchEvent(new CustomEvent('hazri:offline-cache-updated', {
+              detail: { key: detailKey, value: freshStudent },
+            }));
+          }).catch(() => {
+            // Keep the last known good student profile.
+          });
+        }
+        return localStudent;
       }
-      try {
-        return await offlineStore.getOrFetch([...STUDENTS_KEY, 'detail', userId, studentId], () => studentId ? studentsService.getStudentById(studentId) : Promise.resolve(null));
-      } catch (error) {
-        const cached = await offlineStore.readSnapshot<Student[]>(JSON.stringify([...STUDENTS_KEY, userId, { includeArchived: true }]));
-        if (!cached) throw error;
-        return cached.find((student) => student.id === studentId) ?? null;
-      }
+      if (!navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
+      return offlineStore.getOrFetch(detailKey, () => studentId ? studentsService.getStudentById(studentId) : Promise.resolve(null));
     },
     enabled: Boolean(userId && studentId),
   });
