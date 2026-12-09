@@ -33,15 +33,20 @@ export const OfflineSyncPanel: React.FC = () => {
   useEffect(() => {
     void refresh();
     const update = () => { void refresh(); };
+    const onSyncError = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string }>).detail;
+      setError(detail?.message ?? 'SYNC_FAILED');
+      void refresh();
+    };
     window.addEventListener('hazri:offline-queue-changed', update);
     window.addEventListener('hazri:offline-synced', update);
-    window.addEventListener('hazri:offline-sync-error', update);
+    window.addEventListener('hazri:offline-sync-error', onSyncError);
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
     return () => {
       window.removeEventListener('hazri:offline-queue-changed', update);
       window.removeEventListener('hazri:offline-synced', update);
-      window.removeEventListener('hazri:offline-sync-error', update);
+      window.removeEventListener('hazri:offline-sync-error', onSyncError);
       window.removeEventListener('online', update);
       window.removeEventListener('offline', update);
     };
