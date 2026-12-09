@@ -115,7 +115,9 @@ export const classesService = {
       return;
     }
     // Each row update has its own network fallback and is safe to replay.
-    await Promise.all(items.map((item) => classesService.updateClass(item.id, { sort_order: item.sort_order })));
+    for (const item of items) {
+      await classesService.updateClass(item.id, { sort_order: item.sort_order });
+    }
   },
 
   async deleteClass(id: string): Promise<void> {
