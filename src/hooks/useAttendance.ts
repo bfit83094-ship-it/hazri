@@ -83,6 +83,9 @@ export function useUpsertAttendance(date: string) {
         ];
       });
 
+      if (!navigator.onLine) {
+        await offlineStore.saveSnapshot(queryKey, qc.getQueryData<AttendanceRecord[]>(queryKey) ?? []);
+      }
       return { previous };
     },
     onError: (_err, _vars, context) => {
@@ -91,7 +94,7 @@ export function useUpsertAttendance(date: string) {
       }
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: ATTENDANCE_KEY });
+      if (navigator.onLine) qc.invalidateQueries({ queryKey: ATTENDANCE_KEY });
     },
   });
 }
@@ -105,8 +108,27 @@ export function useMarkAllPresent(date: string) {
       if (!userId) throw new Error('NOT_AUTHENTICATED');
       return attendanceService.markAllPresent(userId, studentIds, date);
     },
+    onMutate: async (studentIds) => {
+      const key = [...ATTENDANCE_KEY, 'byDate', userId, date];
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<AttendanceRecord[]>(key) ?? [];
+      const now = new Date().toISOString();
+      const next = [...previous];
+      for (const studentId of studentIds) {
+        const index = next.findIndex((row) => row.student_id === studentId);
+        const row = { id: `offline-${studentId}-${date}`, user_id: userId ?? '', student_id: studentId, attendance_date: date, status: 'present' as const, created_at: now, updated_at: now };
+        if (index >= 0) next[index] = { ...next[index], status: 'present', updated_at: now };
+        else next.push(row);
+      }
+      qc.setQueryData(key, next);
+      if (!navigator.onLine) await offlineStore.saveSnapshot(key, next);
+      return { previous, key };
+    },
+    onError: (_error, _ids, context) => {
+      if (context) qc.setQueryData(context.key, context.previous);
+    },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ATTENDANCE_KEY });
+      if (navigator.onLine) qc.invalidateQueries({ queryKey: ATTENDANCE_KEY });
     },
   });
 }
