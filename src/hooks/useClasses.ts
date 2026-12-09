@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { classesService } from '../services/classesService';
+import { offlineStore } from '../services/offlineStore';
 import type { ClassItem } from '../types/db';
 
 export const CLASSES_KEY = ['classes'] as const;
@@ -10,7 +11,7 @@ export function useClasses() {
 
   return useQuery<ClassItem[]>({
     queryKey: [...CLASSES_KEY, userId],
-    queryFn: () => classesService.listClasses(),
+    queryFn: () => offlineStore.getOrFetch([...CLASSES_KEY, userId], () => classesService.listClasses()),
     enabled: Boolean(userId),
   });
 }
