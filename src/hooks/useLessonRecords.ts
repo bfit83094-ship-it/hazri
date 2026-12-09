@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { lessonRecordsService } from '../services/lessonRecordsService';
+import { offlineStore } from '../services/offlineStore';
 import type { LessonRecord, LessonUpsertInput } from '../types/db';
 
 export const LESSONS_KEY = ['lesson_records'] as const;
@@ -10,7 +11,7 @@ export function useLessonsByDate(date: string) {
 
   return useQuery<LessonRecord[]>({
     queryKey: [...LESSONS_KEY, 'byDate', userId, date],
-    queryFn: () => lessonRecordsService.listByDate(date),
+    queryFn: () => offlineStore.getOrFetch([...LESSONS_KEY, 'byDate', userId, date], () => lessonRecordsService.listByDate(date)),
     enabled: Boolean(userId && date),
   });
 }
@@ -20,10 +21,10 @@ export function useStudentLessonsByDate(studentId: string | undefined, date: str
 
   return useQuery<LessonRecord[]>({
     queryKey: [...LESSONS_KEY, 'byStudentDate', userId, studentId, date],
-    queryFn: () =>
-      studentId
-        ? lessonRecordsService.getByStudentAndDate(studentId, date)
-        : Promise.resolve([]),
+    queryFn: () => offlineStore.getOrFetch(
+      [...LESSONS_KEY, 'byStudentDate', userId, studentId, date],
+      () => studentId ? lessonRecordsService.getByStudentAndDate(studentId, date) : Promise.resolve([])
+    ),
     enabled: Boolean(userId && studentId && date),
   });
 }
@@ -37,10 +38,10 @@ export function useStudentLessons(
 
   return useQuery<LessonRecord[]>({
     queryKey: [...LESSONS_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null],
-    queryFn: () =>
-      studentId
-        ? lessonRecordsService.listByStudent(studentId, startDate, endDate)
-        : Promise.resolve([]),
+    queryFn: () => offlineStore.getOrFetch(
+      [...LESSONS_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null],
+      () => studentId ? lessonRecordsService.listByStudent(studentId, startDate, endDate) : Promise.resolve([])
+    ),
     enabled: Boolean(userId && studentId),
   });
 }
