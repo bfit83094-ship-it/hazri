@@ -44,7 +44,7 @@ export function useStudents(filters: StudentFilters = {}) {
           // filtered query without making the page wait for Supabase.
           void withOfflineTimeout(studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) }, userId))
             .then(async (freshRows) => {
-              await offlineStore.saveSnapshot(masterKey, freshRows);
+              await offlineStore.saveVerifiedSnapshot(masterKey, freshRows);
               const freshFiltered = filterStudents(freshRows, filters);
               await offlineStore.saveSnapshot(JSON.stringify(queryKey), freshFiltered);
               window.dispatchEvent(new CustomEvent('hazri:offline-cache-updated', {
@@ -57,7 +57,12 @@ export function useStudents(filters: StudentFilters = {}) {
         return localRows;
       }
 
-      if (exactCached !== undefined) return exactCached;
+      if (exactCached !== undefined) {
+        if (Array.isArray(exactCached) && exactCached.length === 0 && !navigator.onLine && !(await offlineStore.isSnapshotVerified(JSON.stringify(queryKey)))) {
+          throw new Error('OFFLINE_CACHE_EMPTY_UNVERIFIED');
+        }
+        return exactCached;
+      }
       if (!navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
       const freshRows = await withOfflineTimeout(studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) }, userId));
       await offlineStore.saveVerifiedSnapshot(masterKey, freshRows);
@@ -78,7 +83,12 @@ export function useStudent(studentId: string | undefined) {
       const detailKey = [...STUDENTS_KEY, 'detail', userId, studentId];
       const masterKey = JSON.stringify([...STUDENTS_KEY, userId, { includeArchived: true }]);
       const cached = await offlineStore.readSnapshot<Student[]>(masterKey);
+      const exactCached = await offlineStore.readSnapshot<Student | null>(JSON.stringify(detailKey));
       if (cached !== undefined) {
+        if (cached.length === 0 && !navigator.onLine && !(await offlineStore.isSnapshotVerified(masterKey))) {
+          if (exactCached !== undefined) return exactCached;
+          throw new Error('OFFLINE_CACHE_EMPTY_UNVERIFIED');
+        }
         const localStudent = cached.find((student) => student.id === studentId) ?? null;
         if (navigator.onLine && userId && studentId) {
           void withOfflineTimeout(studentsService.getStudentById(studentId, userId ?? undefined)).then(async (freshStudent) => {
@@ -95,9 +105,8 @@ export function useStudent(studentId: string | undefined) {
         }
         return localStudent;
       }
-      if (!navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
-      const exactCached = await offlineStore.readSnapshot<Student | null>(JSON.stringify(detailKey));
       if (exactCached !== undefined) return exactCached;
+      if (!navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
       const freshStudent = studentId ? await withOfflineTimeout(studentsService.getStudentById(studentId, userId)) : null;
       if (freshStudent) {
         const rows = await offlineStore.readSnapshot<Student[]>(masterKey) ?? [];
