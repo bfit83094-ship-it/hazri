@@ -15,6 +15,8 @@ const emptyStatus: OfflineSyncStatus = {
 
 export const OfflineSyncPanel: React.FC = () => {
   const isOnline = useOnlineStatus();
+  const browserOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+  const connectionLabel = !browserOnline ? 'انٹرنیٹ بند' : isOnline ? 'Supabase سے رابطہ موجود' : 'Supabase سرور دستیاب نہیں';
   const [status, setStatus] = useState<OfflineSyncStatus>(emptyStatus);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -79,7 +81,7 @@ export const OfflineSyncPanel: React.FC = () => {
         </div>
         <span className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${isOnline ? 'bg-[#DCFCE7] text-[#166534]' : 'bg-[#FFEDD5] text-[#9A3412]'}`}>
           {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-          {isOnline ? 'آن لائن' : 'آف لائن'}
+          {connectionLabel}
         </span>
       </div>
 
