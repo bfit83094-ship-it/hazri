@@ -22,12 +22,10 @@ import {
   useReorderClasses,
   useUpdateClass,
 } from '../hooks/useClasses';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useStudents } from '../hooks/useStudents';
 import type { ClassItem } from '../types/db';
 
 export const ClassesPage: React.FC = () => {
-  const isOnline = useOnlineStatus();
   const { showToast } = useToast();
   const t = useT();
   const [formOpen, setFormOpen] = useState(false);
@@ -129,7 +127,7 @@ export const ClassesPage: React.FC = () => {
       headerAction={
         <button
           type="button"
-          disabled={!isOnline}
+          
           onClick={handleOpenAdd}
           className="min-h-[40px] px-3.5 rounded-xl bg-[#0F766E] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#115E59] whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
         >
