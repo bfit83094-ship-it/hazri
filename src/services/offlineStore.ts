@@ -123,20 +123,26 @@ export const offlineStore = {
 
   async getOrFetch<T>(key: readonly unknown[], fetcher: () => Promise<T>): Promise<T> {
     const id = snapshotKey(key);
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      const cached = await offlineStore.readSnapshot<T>(id);
-      if (cached === undefined) throw new Error('OFFLINE_CACHE_MISS');
+    const cached = await offlineStore.readSnapshot<T>(id);
+    if (cached !== undefined) {
+      // Return durable local data immediately. Refresh in the background so a slow
+      // or unreachable Supabase request cannot hold the screen in a loading state.
+      if (typeof navigator !== 'undefined' && navigator.onLine && typeof window !== 'undefined') {
+        void fetcher().then(async (value) => {
+          await offlineStore.saveSnapshot(id, value);
+          window.dispatchEvent(new CustomEvent('hazri:offline-cache-updated', {
+            detail: { key: [...key], value },
+          }));
+        }).catch(() => {
+          // Keep the last known good local snapshot when the network refresh fails.
+        });
+      }
       return cached;
     }
-    try {
-      const value = await fetcher();
-      await offlineStore.saveSnapshot(id, value);
-      return value;
-    } catch (error) {
-      const cached = await offlineStore.readSnapshot<T>(id);
-      if (cached !== undefined) return cached;
-      throw error;
-    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
+    const value = await fetcher();
+    await offlineStore.saveSnapshot(id, value);
+    return value;
   },
 
   async enqueue(write: Omit<PendingWrite, 'id' | 'createdAt' | 'ownerId' | 'attempts' | 'nextAttemptAt' | 'lastError'>): Promise<void> {
