@@ -14,7 +14,6 @@ import {
   useStudentLessonsByDate,
   useUpsertLessonRecord,
 } from '../hooks/useLessonRecords';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useStudent, useStudents } from '../hooks/useStudents';
 import { getTodayISO } from '../lib/date';
 import { LESSON_TYPES } from '../lib/grades';
@@ -27,7 +26,6 @@ export const LessonEntryPage: React.FC = () => {
   const { isRTL, t } = useLanguage();
   const { showToast } = useToast();
 
-  const isOnline = useOnlineStatus();
   const date = searchParams.get('date') || getTodayISO();
   const classFilter = searchParams.get('class') || 'all';
   const [savingType, setSavingType] = useState<LessonType | null>(null);
@@ -68,7 +66,6 @@ export const LessonEntryPage: React.FC = () => {
   };
 
   const handleSave = async (payload: LessonUpsertInput) => {
-    
     setSavingType(payload.lesson_type);
     try {
       await upsertMutation.mutateAsync(payload);
