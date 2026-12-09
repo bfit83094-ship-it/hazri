@@ -196,7 +196,10 @@ export const offlineStore = {
     const { data: sessionData } = supabase ? await supabase.auth.getSession() : { data: { session: null } };
     const currentUserId = sessionData.session?.user.id;
     const rows = currentUserId
-      ? (await offlineStore.pending()).filter((row) => (row.ownerId ?? ownerFor(row)) === currentUserId)
+      ? (await Promise.all((await offlineStore.pending()).map(async (row) => ({
+          row,
+          ownerId: row.ownerId ?? ownerFor(row) ?? await inferLegacyOwner(row),
+        })))).filter((item) => item.ownerId === currentUserId).map((item) => item.row)
       : [];
     const meta = currentUserId
       ? await withStore<{ lastSuccessfulSync?: string } | undefined>(META, 'readonly', (store) => store.get(`sync:${currentUserId}`))
