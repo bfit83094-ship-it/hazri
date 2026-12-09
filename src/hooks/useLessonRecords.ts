@@ -17,7 +17,13 @@ export function useLessonsByDate(date: string) {
         if (!cached) throw new Error('OFFLINE_CACHE_MISS');
         return cached.filter((record) => record.record_date === date);
       }
-      return offlineStore.getOrFetch([...LESSONS_KEY, 'byDate', userId, date], () => lessonRecordsService.listByDate(date));
+      try {
+        return await offlineStore.getOrFetch([...LESSONS_KEY, 'byDate', userId, date], () => lessonRecordsService.listByDate(date));
+      } catch (error) {
+        const cached = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify([...LESSONS_KEY, 'all', userId]));
+        if (!cached) throw error;
+        return cached.filter((record) => record.record_date === date);
+      }
     },
     enabled: Boolean(userId && date),
   });
@@ -34,7 +40,13 @@ export function useStudentLessonsByDate(studentId: string | undefined, date: str
         if (!cached) throw new Error('OFFLINE_CACHE_MISS');
         return cached.filter((record) => record.student_id === studentId && record.record_date === date);
       }
-      return offlineStore.getOrFetch([...LESSONS_KEY, 'byStudentDate', userId, studentId, date], () => studentId ? lessonRecordsService.getByStudentAndDate(studentId, date) : Promise.resolve([]));
+      try {
+        return await offlineStore.getOrFetch([...LESSONS_KEY, 'byStudentDate', userId, studentId, date], () => studentId ? lessonRecordsService.getByStudentAndDate(studentId, date) : Promise.resolve([]));
+      } catch (error) {
+        const cached = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify([...LESSONS_KEY, 'all', userId]));
+        if (!cached) throw error;
+        return cached.filter((record) => record.student_id === studentId && record.record_date === date);
+      }
     },
     enabled: Boolean(userId && studentId && date),
   });
@@ -55,7 +67,13 @@ export function useStudentLessons(
         if (!cached) throw new Error('OFFLINE_CACHE_MISS');
         return cached.filter((record) => record.student_id === studentId && (!startDate || record.record_date >= startDate) && (!endDate || record.record_date <= endDate)).sort((a, b) => b.record_date.localeCompare(a.record_date));
       }
-      return offlineStore.getOrFetch([...LESSONS_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null], () => studentId ? lessonRecordsService.listByStudent(studentId, startDate, endDate) : Promise.resolve([]));
+      try {
+        return await offlineStore.getOrFetch([...LESSONS_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null], () => studentId ? lessonRecordsService.listByStudent(studentId, startDate, endDate) : Promise.resolve([]));
+      } catch (error) {
+        const cached = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify([...LESSONS_KEY, 'all', userId]));
+        if (!cached) throw error;
+        return cached.filter((record) => record.student_id === studentId && (!startDate || record.record_date >= startDate) && (!endDate || record.record_date <= endDate)).sort((a, b) => b.record_date.localeCompare(a.record_date));
+      }
     },
     enabled: Boolean(userId && studentId),
   });
