@@ -173,7 +173,7 @@ export const ClassesPage: React.FC = () => {
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    disabled={!isOnline || index === 0 || reorderMutation.isPending}
+                    disabled={index === 0 || reorderMutation.isPending}
                     onClick={() => handleMove(index, -1)}
                     aria-label={`${t.classes.moveUp} ${cls.name}`}
                     className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#64748B] hover:bg-slate-100 disabled:opacity-30"
@@ -183,7 +183,7 @@ export const ClassesPage: React.FC = () => {
 
                   <button
                     type="button"
-                    disabled={!isOnline || index === total - 1 || reorderMutation.isPending}
+                    disabled={index === total - 1 || reorderMutation.isPending}
                     onClick={() => handleMove(index, 1)}
                     aria-label={`${t.classes.moveDown} ${cls.name}`}
                     className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#64748B] hover:bg-slate-100 disabled:opacity-30"
@@ -193,7 +193,6 @@ export const ClassesPage: React.FC = () => {
 
                   <button
                     type="button"
-                    disabled={!isOnline}
                     onClick={() => handleOpenEdit(cls)}
                     aria-label={`${t.common.edit} ${cls.name}`}
                     className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#64748B] hover:bg-slate-100 hover:text-[#0F766E] disabled:opacity-40"
@@ -203,7 +202,6 @@ export const ClassesPage: React.FC = () => {
 
                   <button
                     type="button"
-                    disabled={!isOnline}
                     onClick={() => handleDeleteRequest(cls)}
                     aria-label={`${t.common.delete} ${cls.name}`}
                     className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#64748B] hover:bg-[#DC2626]/10 hover:text-[#DC2626] disabled:opacity-40"
