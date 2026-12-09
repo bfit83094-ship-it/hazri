@@ -107,7 +107,12 @@ export function useUpsertAttendance(date: string) {
       });
 
       if (!navigator.onLine) {
-        await offlineStore.saveSnapshot(queryKey, qc.getQueryData<AttendanceRecord[]>(queryKey) ?? []);
+        const next = qc.getQueryData<AttendanceRecord[]>(queryKey) ?? [];
+        await offlineStore.saveSnapshot(queryKey, next);
+        const masterKey = JSON.stringify([...ATTENDANCE_KEY, 'all', userId]);
+        const master = await offlineStore.readSnapshot<AttendanceRecord[]>(masterKey) ?? [];
+        const changed = next.find((row) => row.student_id === studentId);
+        if (changed) await offlineStore.saveSnapshot(masterKey, [...master.filter((row) => !(row.student_id === studentId && row.attendance_date === date)), changed]);
       }
       return { previous };
     },
@@ -145,7 +150,17 @@ export function useMarkAllPresent(date: string) {
         else next.push(row);
       }
       qc.setQueryData(key, next);
-      if (!navigator.onLine) await offlineStore.saveSnapshot(key, next);
+      if (!navigator.onLine) {
+        await offlineStore.saveSnapshot(key, next);
+        const masterKey = JSON.stringify([...ATTENDANCE_KEY, 'all', userId]);
+        const master = await offlineStore.readSnapshot<AttendanceRecord[]>(masterKey) ?? [];
+        const merged = [...master];
+        for (const row of next.filter((item) => studentIds.includes(item.student_id))) {
+          const index = merged.findIndex((item) => item.student_id === row.student_id && item.attendance_date === date);
+          if (index >= 0) merged[index] = row; else merged.push(row);
+        }
+        await offlineStore.saveSnapshot(masterKey, merged);
+      }
       return { previous, key };
     },
     onError: (_error, _ids, context) => {
