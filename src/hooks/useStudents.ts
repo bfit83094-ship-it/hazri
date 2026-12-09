@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { studentsService, type StudentFilters } from '../services/studentsService';
+import { offlineStore } from '../services/offlineStore';
 import type { Student, StudentInput } from '../types/db';
 
 export const STUDENTS_KEY = ['students'] as const;
@@ -10,7 +11,7 @@ export function useStudents(filters: StudentFilters = {}) {
 
   return useQuery<Student[]>({
     queryKey: [...STUDENTS_KEY, userId, filters],
-    queryFn: () => studentsService.listStudents(filters),
+    queryFn: () => offlineStore.getOrFetch([...STUDENTS_KEY, userId, filters], () => studentsService.listStudents(filters)),
     enabled: Boolean(userId),
   });
 }
@@ -20,7 +21,7 @@ export function useStudent(studentId: string | undefined) {
 
   return useQuery<Student | null>({
     queryKey: [...STUDENTS_KEY, 'detail', userId, studentId],
-    queryFn: () => (studentId ? studentsService.getStudentById(studentId) : Promise.resolve(null)),
+    queryFn: () => offlineStore.getOrFetch([...STUDENTS_KEY, 'detail', userId, studentId], () => studentId ? studentsService.getStudentById(studentId) : Promise.resolve(null)),
     enabled: Boolean(userId && studentId),
   });
 }
