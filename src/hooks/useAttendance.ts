@@ -12,17 +12,29 @@ export function useAttendanceByDate(date: string) {
   return useQuery<AttendanceRecord[]>({
     queryKey: [...ATTENDANCE_KEY, 'byDate', userId, date],
     queryFn: async () => {
+      const queryKey = [...ATTENDANCE_KEY, 'byDate', userId, date];
+      const masterKey = JSON.stringify([...ATTENDANCE_KEY, 'all', userId]);
+      const dayKey = JSON.stringify(queryKey);
       if (!navigator.onLine) {
-        const cached = await offlineStore.readSnapshot<AttendanceRecord[]>(JSON.stringify([...ATTENDANCE_KEY, 'all', userId]));
-        if (!cached) throw new Error('OFFLINE_CACHE_MISS');
-        return cached.filter((record) => record.attendance_date === date);
+        const cached = await offlineStore.readSnapshot<AttendanceRecord[]>(masterKey);
+        if (cached !== undefined) return cached.filter((record) => record.attendance_date === date);
+        const dayCache = await offlineStore.readSnapshot<AttendanceRecord[]>(dayKey);
+        if (dayCache !== undefined) return dayCache;
+        throw new Error('OFFLINE_CACHE_MISS');
       }
+      const fetchAndCache = async () => {
+        const rows = await attendanceService.listByDate(date);
+        const master = await offlineStore.readSnapshot<AttendanceRecord[]>(masterKey) ?? [];
+        const merged = [...master.filter((record) => record.attendance_date !== date), ...rows];
+        await offlineStore.saveSnapshot(masterKey, merged);
+        return rows;
+      };
       try {
-        return await offlineStore.getOrFetch([...ATTENDANCE_KEY, 'byDate', userId, date], () => attendanceService.listByDate(date));
+        return await offlineStore.getOrFetch(queryKey, fetchAndCache);
       } catch (error) {
-        const cached = await offlineStore.readSnapshot<AttendanceRecord[]>(JSON.stringify([...ATTENDANCE_KEY, 'all', userId]));
-        if (!cached) throw error;
-        return cached.filter((record) => record.attendance_date === date);
+        const cached = await offlineStore.readSnapshot<AttendanceRecord[]>(masterKey);
+        if (cached !== undefined) return cached.filter((record) => record.attendance_date === date);
+        throw error;
       }
     },
     enabled: Boolean(userId && date),
@@ -39,17 +51,31 @@ export function useStudentAttendance(
   return useQuery<AttendanceRecord[]>({
     queryKey: [...ATTENDANCE_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null],
     queryFn: async () => {
+      const queryKey = [...ATTENDANCE_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null];
+      const masterKey = JSON.stringify([...ATTENDANCE_KEY, 'all', userId]);
+      const dayFilter = (rows: AttendanceRecord[]) => rows
+        .filter((record) => record.student_id === studentId && (!startDate || record.attendance_date >= startDate) && (!endDate || record.attendance_date <= endDate))
+        .sort((a, b) => b.attendance_date.localeCompare(a.attendance_date));
       if (!navigator.onLine) {
-        const cached = await offlineStore.readSnapshot<AttendanceRecord[]>(JSON.stringify([...ATTENDANCE_KEY, 'all', userId]));
-        if (!cached) throw new Error('OFFLINE_CACHE_MISS');
-        return cached.filter((record) => record.student_id === studentId && (!startDate || record.attendance_date >= startDate) && (!endDate || record.attendance_date <= endDate)).sort((a, b) => b.attendance_date.localeCompare(a.attendance_date));
+        const cached = await offlineStore.readSnapshot<AttendanceRecord[]>(masterKey);
+        if (cached !== undefined) return dayFilter(cached);
+        const exact = await offlineStore.readSnapshot<AttendanceRecord[]>(JSON.stringify(queryKey));
+        if (exact !== undefined) return exact;
+        throw new Error('OFFLINE_CACHE_MISS');
       }
+      const fetchAndCache = async () => {
+        const rows = studentId ? await attendanceService.listByStudent(studentId, startDate, endDate) : [];
+        const master = await offlineStore.readSnapshot<AttendanceRecord[]>(masterKey) ?? [];
+        const merged = master.filter((record) => !(record.student_id === studentId && (!startDate || record.attendance_date >= startDate) && (!endDate || record.attendance_date <= endDate)));
+        await offlineStore.saveSnapshot(masterKey, [...merged, ...rows]);
+        return rows;
+      };
       try {
-        return await offlineStore.getOrFetch([...ATTENDANCE_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null], () => studentId ? attendanceService.listByStudent(studentId, startDate, endDate) : Promise.resolve([]));
+        return await offlineStore.getOrFetch(queryKey, fetchAndCache);
       } catch (error) {
-        const cached = await offlineStore.readSnapshot<AttendanceRecord[]>(JSON.stringify([...ATTENDANCE_KEY, 'all', userId]));
-        if (!cached) throw error;
-        return cached.filter((record) => record.student_id === studentId && (!startDate || record.attendance_date >= startDate) && (!endDate || record.attendance_date <= endDate)).sort((a, b) => b.attendance_date.localeCompare(a.attendance_date));
+        const cached = await offlineStore.readSnapshot<AttendanceRecord[]>(masterKey);
+        if (cached !== undefined) return dayFilter(cached);
+        throw error;
       }
     },
     enabled: Boolean(userId && studentId),
