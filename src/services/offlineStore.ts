@@ -7,6 +7,15 @@ const OUTBOX = 'outbox';
 const META = 'meta';
 const MAX_RETRY_MS = 5 * 60 * 1000;
 
+export interface OfflineCacheDiagnostics {
+  database: 'ready' | 'unavailable';
+  students: number;
+  classes: number;
+  attendance: number;
+  lessonRecords: number;
+  error: string | null;
+}
+
 export interface OfflineSyncStatus {
   pending: number;
   pendingUploads: number;
@@ -128,6 +137,18 @@ function scheduleRetry(delay: number) {
   }, delay);
 }
 
+export async function withOfflineTimeout<T>(task: Promise<T>, label = 'SUPABASE_REQUEST_TIMEOUT', timeoutMs = 8000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      task,
+      new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error(label)), timeoutMs); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export function isNetworkFailure(error: unknown): boolean {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
   const candidate = error as { name?: unknown; message?: unknown };
@@ -155,22 +176,31 @@ export const offlineStore = {
     const id = snapshotKey(key);
     const cached = await offlineStore.readSnapshot<T>(id);
     if (cached !== undefined) {
+      const isEmptyArray = Array.isArray(cached) && cached.length === 0;
+      if (isEmptyArray && typeof navigator !== 'undefined' && navigator.onLine) {
+        // Older builds could persist an empty result when auth/RLS was not ready.
+        // Revalidate empty snapshots synchronously so the screen cannot trust a
+        // stale false-empty result forever.
+        const value = await withOfflineTimeout(fetcher());
+        await offlineStore.saveSnapshot(id, value);
+        return value;
+      }
       // Return durable local data immediately. Refresh in the background so a slow
       // or unreachable Supabase request cannot hold the screen in a loading state.
       if (typeof navigator !== 'undefined' && navigator.onLine && typeof window !== 'undefined') {
-        void fetcher().then(async (value) => {
+        void withOfflineTimeout(fetcher()).then(async (value) => {
           await offlineStore.saveSnapshot(id, value);
           window.dispatchEvent(new CustomEvent('hazri:offline-cache-updated', {
             detail: { key: [...key], value },
           }));
         }).catch(() => {
-          // Keep the last known good local snapshot when the network refresh fails.
+          // Keep the last known good local dataset when the network refresh fails.
         });
       }
       return cached;
     }
     if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
-    const value = await fetcher();
+    const value = await withOfflineTimeout(fetcher());
     await offlineStore.saveSnapshot(id, value);
     return value;
   },
@@ -194,6 +224,30 @@ export const offlineStore = {
   async pending(): Promise<PendingWrite[]> {
     const rows = await withStore<PendingWrite[]>(OUTBOX, 'readonly', (store) => store.getAll());
     return rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  },
+
+  async getCacheDiagnostics(): Promise<OfflineCacheDiagnostics> {
+    try {
+      const { data } = supabase ? await supabase.auth.getSession() : { data: { session: null } };
+      const userId = data.session?.user.id;
+      if (!userId) return { database: 'ready', students: 0, classes: 0, attendance: 0, lessonRecords: 0, error: null };
+      const [students, classes, attendance, lessonRecords] = await Promise.all([
+        offlineStore.readSnapshot<unknown[]>(JSON.stringify(['students', userId, { includeArchived: true }])),
+        offlineStore.readSnapshot<unknown[]>(JSON.stringify(['classes', userId])),
+        offlineStore.readSnapshot<unknown[]>(JSON.stringify(['attendance', 'all', userId])),
+        offlineStore.readSnapshot<unknown[]>(JSON.stringify(['lesson_records', 'all', userId])),
+      ]);
+      return {
+        database: 'ready',
+        students: students?.length ?? 0,
+        classes: classes?.length ?? 0,
+        attendance: attendance?.length ?? 0,
+        lessonRecords: lessonRecords?.length ?? 0,
+        error: null,
+      };
+    } catch (error) {
+      return { database: 'unavailable', students: 0, classes: 0, attendance: 0, lessonRecords: 0, error: error instanceof Error ? error.message : 'INDEXEDDB_READ_FAILED' };
+    }
   },
 
   async getSyncStatus(): Promise<OfflineSyncStatus> {
