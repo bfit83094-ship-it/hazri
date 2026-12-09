@@ -75,7 +75,23 @@ export const offlineStore = {
     await withStore(OUTBOX, 'readwrite', (store) => store.put(item));
   },
   async pending(): Promise<PendingWrite[]> {
-    return withStore<PendingWrite[]>(OUTBOX, 'readonly', (store) => store.getAll());
+    const rows = await withStore<PendingWrite[]>(OUTBOX, 'readonly', (store) => store.getAll());
+    return rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  },
+  async cancelQueued(recordId: string, table: PendingWrite['table']): Promise<void> {
+    const rows = await offlineStore.pending();
+    await Promise.all(rows.filter((row) => row.table === table && row.payload.id === recordId).map((row) => withStore(OUTBOX, 'readwrite', (store) => store.delete(row.id))));
+  },
+  async readAllSnapshots(): Promise<Array<{ key: IDBValidKey; value: unknown }>> {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(SNAPSHOTS, 'readonly');
+      const store = tx.objectStore(SNAPSHOTS);
+      const keys = store.getAllKeys();
+      const values = store.getAll();
+      tx.oncomplete = () => { db.close(); resolve(keys.result.map((key, index) => ({ key, value: values.result[index] }))); };
+      tx.onerror = () => { db.close(); reject(tx.error ?? new Error('OFFLINE_DB_READ_FAILED')); };
+    });
   },
   async sync(): Promise<number> {
     if (typeof navigator === 'undefined' || !navigator.onLine || !supabase) return 0;
