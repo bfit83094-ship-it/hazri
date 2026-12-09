@@ -222,7 +222,6 @@ export const StudentsPage: React.FC = () => {
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
-                        disabled={!isOnline}
                         onClick={() => openEditSheet(student)}
                         aria-label={`${t.common.edit} ${student.name}`}
                         className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#64748B] hover:bg-slate-100 hover:text-[#0F766E] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
@@ -232,7 +231,6 @@ export const StudentsPage: React.FC = () => {
 
                       <button
                         type="button"
-                        disabled={!isOnline}
                         onClick={() => handleToggleArchive(student)}
                         aria-label={
                           student.is_active
@@ -250,7 +248,6 @@ export const StudentsPage: React.FC = () => {
 
                       <button
                         type="button"
-                        disabled={!isOnline}
                         onClick={() => setDeletingStudent(student)}
                         aria-label={`${t.common.delete} ${student.name}`}
                         className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#64748B] hover:bg-[#DC2626]/10 hover:text-[#DC2626] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
@@ -279,7 +276,6 @@ export const StudentsPage: React.FC = () => {
       {/* Mobile Floating Action Button (above bottom nav) */}
       <button
         type="button"
-        disabled={!isOnline}
         onClick={openAddSheet}
         aria-label={t.students.addStudent}
         className="md:hidden fixed bottom-20 end-4 z-30 min-h-[52px] px-4 rounded-2xl bg-[#0F766E] text-white shadow-lg flex items-center gap-2 text-sm font-bold hover:bg-[#115E59] active:scale-95 transition-all disabled:opacity-45 disabled:cursor-not-allowed"
