@@ -255,9 +255,18 @@ export const offlineStore = {
       const { data: authData, error: authError } = await supabase.auth.getUser();
       const currentUserId = authData.user?.id;
       if (authError || !currentUserId) {
-        dispatchSyncError(authError?.message ?? 'SUPABASE_SESSION_NOT_VERIFIED');
-        if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:supabase-unavailable'));
-        scheduleRetry(15000);
+        const status = authError ? (authError as { status?: number }).status : undefined;
+        const message = authError?.message ?? 'SUPABASE_SESSION_NOT_VERIFIED';
+        const invalidSession = status === 401 || status === 403 || /invalid jwt|session not found|refresh token.*not found|user not found|token.*expired/i.test(message);
+        dispatchSyncError(invalidSession ? 'SESSION_EXPIRED_OR_REVOKED' : message);
+        if (invalidSession) {
+          // Stop exposing protected cached screens after the server rejects this session.
+          await supabase.auth.signOut({ scope: 'local' });
+          if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:auth-invalid'));
+        } else {
+          if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:supabase-unavailable'));
+          scheduleRetry(15000);
+        }
         return 0;
       }
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:supabase-connected'));
