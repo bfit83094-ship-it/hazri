@@ -68,7 +68,7 @@ export const LessonEntryPage: React.FC = () => {
   };
 
   const handleSave = async (payload: LessonUpsertInput) => {
-    if (!isOnline) return;
+    
     setSavingType(payload.lesson_type);
     try {
       await upsertMutation.mutateAsync(payload);
@@ -145,7 +145,7 @@ export const LessonEntryPage: React.FC = () => {
                 date={date}
                 lessonType={lt}
                 initialRecord={recordByType[lt] ?? null}
-                disabled={!isOnline}
+                disabled={false}
                 saving={savingType === lt}
                 onSave={handleSave}
               />
