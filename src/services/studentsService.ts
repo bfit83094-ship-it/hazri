@@ -64,9 +64,10 @@ async function deleteStudentOffline(id: string): Promise<void> {
 }
 
 export const studentsService = {
-  async listStudents(filters: StudentFilters = {}): Promise<Student[]> {
+  async listStudents(filters: StudentFilters = {}, userId?: string): Promise<Student[]> {
     if (!isSupabaseConfigured || !supabase) return previewStore.listStudents(filters);
     let query = supabase.from('students').select(columns).order('name', { ascending: true });
+    if (userId) query = query.eq('user_id', userId);
     if (!filters.includeArchived) query = query.eq('is_active', true);
     if (filters.classId && filters.classId !== 'all') query = query.eq('class_id', filters.classId);
     if (filters.search?.trim()) {
@@ -78,9 +79,11 @@ export const studentsService = {
     return data ?? [];
   },
 
-  async getStudentById(id: string): Promise<Student | null> {
+  async getStudentById(id: string, userId?: string): Promise<Student | null> {
     if (!isSupabaseConfigured || !supabase) return previewStore.getStudentById(id);
-    const { data, error } = await supabase.from('students').select(columns).eq('id', id).maybeSingle();
+    let query = supabase.from('students').select(columns).eq('id', id);
+    if (userId) query = query.eq('user_id', userId);
+    const { data, error } = await query.maybeSingle();
     if (error) throw error;
     return data;
   },
