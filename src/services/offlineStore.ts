@@ -187,6 +187,9 @@ export const offlineStore = {
     const cached = await offlineStore.readSnapshot<T>(id);
     if (cached !== undefined) {
       const isEmptyArray = Array.isArray(cached) && cached.length === 0;
+      if (isEmptyArray && typeof navigator !== 'undefined' && !navigator.onLine && !(await offlineStore.isSnapshotVerified(id))) {
+        throw new Error('OFFLINE_CACHE_EMPTY_UNVERIFIED');
+      }
       if (isEmptyArray && typeof navigator !== 'undefined' && navigator.onLine) {
         // Older builds could persist an empty result when auth/RLS was not ready.
         // Revalidate empty snapshots synchronously so the screen cannot trust a
