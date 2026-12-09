@@ -13,6 +13,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LanguageToggle } from '../components/LanguageToggle';
+import { OfflineSyncPanel } from '../components/OfflineSyncPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useToast } from '../contexts/ToastContext';
@@ -195,6 +196,8 @@ export const SettingsPage: React.FC = () => {
             </div>
           )}
         </section>
+
+        <OfflineSyncPanel />
 
         {/* Logout */}
         <button
