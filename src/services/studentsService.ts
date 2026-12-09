@@ -75,8 +75,6 @@ export const studentsService = {
     if (!navigator.onLine) {
       const pending = await offlineStore.pending();
       const row = pending.find((w) => w.table === 'students' && w.payload.id === id);
-      if (row?.operation === 'insert') await offlineStore.cancelQueued(id, 'students');
-      else await offlineStore.enqueue({ table: 'students', operation: 'delete', payload: { id } });
       let userId = row?.payload.user_id as string | undefined;
       if (!userId) {
         const snapshots = await offlineStore.readAllSnapshots();
@@ -85,10 +83,11 @@ export const studentsService = {
           if (found) { userId = found.user_id; break; }
         }
       }
-      if (userId) {
-        const fake = { id, user_id: userId } as Student;
-        await saveStudentSnapshot(fake, true);
-      }
+      if (!userId) throw new Error('STUDENT_NOT_FOUND');
+      if (row?.operation === 'insert') await offlineStore.cancelQueued(id, 'students');
+      else await offlineStore.enqueue({ table: 'students', operation: 'delete', payload: { id, user_id: userId } });
+      const fake = { id, user_id: userId } as Student;
+      await saveStudentSnapshot(fake, true);
       return;
     }
     const { data: existing } = await supabase.from('students').select(columns).eq('id', id).maybeSingle();
