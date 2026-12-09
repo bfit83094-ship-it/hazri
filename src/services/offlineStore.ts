@@ -154,7 +154,8 @@ export function isNetworkFailure(error: unknown): boolean {
   const candidate = error as { name?: unknown; message?: unknown };
   const name = typeof candidate?.name === 'string' ? candidate.name : '';
   const message = typeof candidate?.message === 'string' ? candidate.message : String(error ?? '');
-  return name === 'TypeError' || name === 'AbortError' || /failed to fetch|fetch failed|network error|network request failed|load failed|connection (?:lost|closed|refused|reset)|timed? ?out|offline/i.test(`${name} ${message}`);
+  const status = typeof (error as { status?: unknown })?.status === 'number' ? (error as { status: number }).status : 0;
+  return status >= 500 || name === 'TypeError' || name === 'AbortError' || /failed to fetch|fetch failed|network error|network request failed|load failed|connection (?:lost|closed|refused|reset)|timed? ?out|offline/i.test(`${name} ${message}`);
 }
 
 function dispatchSyncError(message: string) {
