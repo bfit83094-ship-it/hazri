@@ -38,7 +38,7 @@ export const studentsService = {
     if (!isSupabaseConfigured || !supabase) return previewStore.createStudent(input);
     const payload: Student = { id: localId(), user_id: userId, class_id: input.class_id, name: input.name.trim(), father_name: input.father_name?.trim() || null, roll_no: input.roll_no?.trim() || null, phone: input.phone?.trim() || null, is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
     if (!navigator.onLine) { await offlineStore.enqueue({ table: 'students', operation: 'insert', payload }); await saveStudentSnapshot(payload); return payload; }
-    const { data, error } = await supabase.from('students').insert(payload).select(columns).single(); if (error) throw error; return data;
+    const { data, error } = await supabase.from('students').insert(payload).select(columns).single(); if (error) throw error; await saveStudentSnapshot(data); return data;
   },
   async updateStudent(id: string, input: Partial<StudentInput> & { is_active?: boolean }): Promise<Student> {
     if (!isSupabaseConfigured || !supabase) return previewStore.updateStudent(id, input);
@@ -66,7 +66,7 @@ export const studentsService = {
       else await offlineStore.enqueue({ table: 'students', operation: 'update', payload: { id, ...payload } });
       await saveStudentSnapshot(next); return next;
     }
-    const { data, error } = await supabase.from('students').update(payload).eq('id', id).select(columns).single(); if (error) throw error; return data;
+    const { data, error } = await supabase.from('students').update(payload).eq('id', id).select(columns).single(); if (error) throw error; await saveStudentSnapshot(data); return data;
   },
   async setStudentActive(id: string, isActive: boolean): Promise<Student> { return studentsService.updateStudent(id, { is_active: isActive }); },
   async deleteStudent(id: string): Promise<void> {
@@ -90,6 +90,8 @@ export const studentsService = {
       }
       return;
     }
+    const { data: existing } = await supabase.from('students').select(columns).eq('id', id).maybeSingle();
     const { error } = await supabase.from('students').delete().eq('id', id); if (error) throw error;
+    if (existing) await saveStudentSnapshot(existing, true);
   },
 };
