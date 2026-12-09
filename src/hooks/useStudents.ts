@@ -45,7 +45,11 @@ export function useStudents(filters: StudentFilters = {}) {
       }
 
       if (!navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
-      return offlineStore.getOrFetch(queryKey, () => studentsService.listStudents(filters));
+      const freshRows = await studentsService.listStudents({ includeArchived: Boolean(filters.includeArchived) });
+      await offlineStore.saveSnapshot(masterKey, freshRows);
+      const freshFiltered = filterStudents(freshRows, filters);
+      await offlineStore.saveSnapshot(JSON.stringify(queryKey), freshFiltered);
+      return freshFiltered;
     },
     enabled: Boolean(userId),
   });
@@ -78,7 +82,13 @@ export function useStudent(studentId: string | undefined) {
         return localStudent;
       }
       if (!navigator.onLine) throw new Error('OFFLINE_CACHE_MISS');
-      return offlineStore.getOrFetch(detailKey, () => studentId ? studentsService.getStudentById(studentId) : Promise.resolve(null));
+      const freshStudent = studentId ? await studentsService.getStudentById(studentId) : null;
+      if (freshStudent) {
+        const rows = await offlineStore.readSnapshot<Student[]>(masterKey) ?? [];
+        await offlineStore.saveSnapshot(masterKey, [...rows.filter((student) => student.id !== freshStudent.id), freshStudent]);
+      }
+      await offlineStore.saveSnapshot(JSON.stringify(detailKey), freshStudent);
+      return freshStudent;
     },
     enabled: Boolean(userId && studentId),
   });
