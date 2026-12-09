@@ -17,7 +17,10 @@ export function useAttendanceByDate(date: string) {
       const dayKey = JSON.stringify(queryKey);
       if (!navigator.onLine) {
         const cached = await offlineStore.readSnapshot<AttendanceRecord[]>(masterKey);
-        if (cached !== undefined) return cached.filter((record) => record.attendance_date === date);
+        if (cached !== undefined) {
+          if (cached.length === 0 && !(await offlineStore.isSnapshotVerified(masterKey))) throw new Error('OFFLINE_CACHE_EMPTY_UNVERIFIED');
+          return cached.filter((record) => record.attendance_date === date);
+        }
         const dayCache = await offlineStore.readSnapshot<AttendanceRecord[]>(dayKey);
         if (dayCache !== undefined) return dayCache;
         throw new Error('OFFLINE_CACHE_MISS');
