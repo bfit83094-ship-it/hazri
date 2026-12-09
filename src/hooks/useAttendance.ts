@@ -88,9 +88,10 @@ export function useUpsertAttendance(date: string) {
       }
       return { previous };
     },
-    onError: (_err, _vars, context) => {
+    onError: async (_err, _vars, context) => {
       if (context?.previous) {
         qc.setQueryData(queryKey, context.previous);
+        if (!navigator.onLine) await offlineStore.saveSnapshot(queryKey, context.previous);
       }
     },
     onSettled: () => {
