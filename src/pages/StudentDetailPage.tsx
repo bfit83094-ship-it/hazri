@@ -20,7 +20,6 @@ import {
   useStudentLessons,
   useUpsertLessonRecord,
 } from '../hooks/useLessonRecords';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useStudent, useUpdateStudent } from '../hooks/useStudents';
 import {
   type DateRangePreset,
@@ -52,7 +51,6 @@ export const StudentDetailPage: React.FC = () => {
   const { studentId } = useParams<{ studentId: string }>();
   const navigate = useNavigate();
   const { lang, t } = useLanguage();
-  const isOnline = useOnlineStatus();
   const { showToast } = useToast();
 
   const rangeOptions: { key: DateRangePreset; label: string }[] = [
@@ -224,7 +222,6 @@ export const StudentDetailPage: React.FC = () => {
             </Link>
             <button
               type="button"
-              disabled={!isOnline}
               onClick={() => setEditStudentOpen(true)}
               aria-label={t.students.editStudent}
               className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed"
@@ -498,7 +495,7 @@ export const StudentDetailPage: React.FC = () => {
               <AttendanceToggle
                 studentName={studentQuery.data.name}
                 value={activeEditingDay.attendance?.status ?? null}
-                disabled={!isOnline || isFutureISO(activeEditingDay.date)}
+                disabled={isFutureISO(activeEditingDay.date)}
                 onChange={handleSaveDayAttendance}
               />
             </div>
@@ -510,7 +507,6 @@ export const StudentDetailPage: React.FC = () => {
                 date={activeEditingDay.date}
                 lessonType={lt}
                 initialRecord={activeEditingDay[lt]}
-                disabled={!isOnline}
                 saving={savingLessonType === lt}
                 onSave={handleSaveDayLesson}
               />
