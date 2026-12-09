@@ -98,6 +98,14 @@ function scheduleRetry(delay: number) {
   }, delay);
 }
 
+export function isNetworkFailure(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  const candidate = error as { name?: unknown; message?: unknown };
+  const name = typeof candidate?.name === 'string' ? candidate.name : '';
+  const message = typeof candidate?.message === 'string' ? candidate.message : String(error ?? '');
+  return name === 'TypeError' || /failed to fetch|fetch failed|network error|network request failed|load failed|connection (?:lost|closed|refused|reset)|timed? ?out|offline/i.test(`${name} ${message}`);
+}
+
 function dispatchSyncError(message: string) {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('hazri:offline-sync-error', { detail: { message } }));
@@ -208,6 +216,7 @@ export const offlineStore = {
       const currentUserId = authData.user?.id;
       if (authError || !currentUserId) {
         dispatchSyncError(authError?.message ?? 'SUPABASE_SESSION_NOT_VERIFIED');
+        scheduleRetry(5000);
         return 0;
       }
       let syncFailed = false;
