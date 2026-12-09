@@ -108,8 +108,9 @@ async function inferLegacyOwner(write: PendingWrite): Promise<string | undefined
       if (match?.user_id) return match.user_id;
     }
     if (write.table === 'classes' && item.key.startsWith('["classes",')) {
-      const found = (item.value as Array<{ id?: string; user_id?: string }>).find((row) => row.id === write.payload.id);
-      if (found?.user_id) return found.user_id;
+      const rows = (Array.isArray(item.value) ? item.value : []) as Array<{ id?: string; user_id?: string }>;
+      const match = rows.find((row) => row.id === write.payload.id);
+      if (match?.user_id) return match.user_id;
     }
   }
   // For legacy deletes the row may already have been removed locally. Infer only
