@@ -11,7 +11,15 @@ export function useStudents(filters: StudentFilters = {}) {
 
   return useQuery<Student[]>({
     queryKey: [...STUDENTS_KEY, userId, filters],
-    queryFn: () => offlineStore.getOrFetch([...STUDENTS_KEY, userId, filters], () => studentsService.listStudents(filters)),
+    queryFn: async () => {
+      const key = [...STUDENTS_KEY, userId, filters];
+      if (!navigator.onLine) {
+        const cached = await offlineStore.readSnapshot<Student[]>(JSON.stringify([...STUDENTS_KEY, userId, { includeArchived: Boolean(filters.includeArchived) }]));
+        if (!cached) throw new Error('OFFLINE_CACHE_MISS');
+        return cached.filter((student) => (!filters.classId || filters.classId === 'all' || student.class_id === filters.classId) && (!filters.search || [student.name, student.father_name, student.roll_no].some((v) => v?.toLowerCase().includes(filters.search!.toLowerCase()))));
+      }
+      return offlineStore.getOrFetch(key, () => studentsService.listStudents(filters));
+    },
     enabled: Boolean(userId),
   });
 }
@@ -21,7 +29,14 @@ export function useStudent(studentId: string | undefined) {
 
   return useQuery<Student | null>({
     queryKey: [...STUDENTS_KEY, 'detail', userId, studentId],
-    queryFn: () => offlineStore.getOrFetch([...STUDENTS_KEY, 'detail', userId, studentId], () => studentId ? studentsService.getStudentById(studentId) : Promise.resolve(null)),
+    queryFn: async () => {
+      if (!navigator.onLine) {
+        const cached = await offlineStore.readSnapshot<Student[]>(JSON.stringify([...STUDENTS_KEY, userId, { includeArchived: true }]));
+        if (!cached) throw new Error('OFFLINE_CACHE_MISS');
+        return cached.find((student) => student.id === studentId) ?? null;
+      }
+      return offlineStore.getOrFetch([...STUDENTS_KEY, 'detail', userId, studentId], () => studentId ? studentsService.getStudentById(studentId) : Promise.resolve(null));
+    },
     enabled: Boolean(userId && studentId),
   });
 }
