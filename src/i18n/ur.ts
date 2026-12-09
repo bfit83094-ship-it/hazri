@@ -256,7 +256,7 @@ export const ur: I18nDictionary = {
     back: 'واپس',
     optional: 'اختیاری',
     required: 'ضروری',
-    offlineBanner: 'انٹرنیٹ نہیں ہے — ڈیٹا محفوظ کرنے کے لیے انٹرنیٹ درکار ہے',
+    offlineBanner: 'آف لائن موڈ فعال ہے — محفوظ شدہ ڈیٹا دستیاب ہے، نئی تبدیلیاں انٹرنیٹ واپس آنے پر Sync ہوں گی۔',
     notFoundTitle: 'صفحہ نہیں ملا',
     notFoundBody: 'مطلوبہ صفحہ موجود نہیں ہے۔',
     goHome: 'حاضری پر جائیں',
