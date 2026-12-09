@@ -46,7 +46,7 @@ export const classesService = {
       if (pending.some((w) => w.table === 'classes' && w.operation === 'insert' && w.payload.id === id)) {
         await offlineStore.cancelQueued(id, 'classes');
         await offlineStore.enqueue({ table: 'classes', operation: 'insert', payload: { ...result } });
-      } else await offlineStore.enqueue({ table: 'classes', operation: 'update', payload: { id, ...patch, ...(patch.name ? { name: patch.name.trim() } : {}) } });
+      } else await offlineStore.enqueue({ table: 'classes', operation: 'update', payload: { id, user_id: context.userId, ...patch, ...(patch.name ? { name: patch.name.trim() } : {}) } });
       await offlineStore.saveSnapshot(key(context.userId), next); return result;
     }
     const updatePayload: { name?: string; sort_order?: number } = {};
@@ -77,7 +77,7 @@ export const classesService = {
       if (students.some((student) => student.class_id === id)) throw new Error('CLASS_HAS_STUDENTS');
       const pending = await offlineStore.pending();
       if (pending.some((w) => w.table === 'classes' && w.operation === 'insert' && w.payload.id === id)) await offlineStore.cancelQueued(id, 'classes');
-      else await offlineStore.enqueue({ table: 'classes', operation: 'delete', payload: { id } });
+      else await offlineStore.enqueue({ table: 'classes', operation: 'delete', payload: { id, user_id: context.userId } });
       await offlineStore.saveSnapshot(key(context.userId), context.rows.filter((row) => row.id !== id)); return;
     }
     const { count, error: countError } = await supabase.from('students').select('id', { count: 'exact', head: true }).eq('class_id', id);
