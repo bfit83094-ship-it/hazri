@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { previewStore } from '../services/previewStore';
+import { warmOfflineData } from '../services/offlineBootstrap';
 
 interface AuthContextValue {
   session: Session | null;
@@ -81,6 +82,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    const warm = () => {
+      if (session?.user.id && navigator.onLine) {
+        void warmOfflineData(session.user.id).catch((error) => console.warn('Offline data cache refresh failed', error));
+      }
+    };
+    warm();
+    window.addEventListener('online', warm);
+    return () => window.removeEventListener('online', warm);
+  }, [session?.user.id]);
 
   const signInWithGoogle = async () => {
     if (!isSupabaseConfigured || !supabase) {
