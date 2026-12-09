@@ -16,10 +16,7 @@ export interface PendingWrite {
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('OFFLINE_STORAGE_UNAVAILABLE'));
-      return;
-    }
+    if (typeof indexedDB === 'undefined') return reject(new Error('OFFLINE_STORAGE_UNAVAILABLE'));
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
@@ -43,6 +40,8 @@ async function withStore<T>(storeName: string, mode: IDBTransactionMode, action:
   });
 }
 
+const snapshotKey = (key: readonly unknown[]) => JSON.stringify(key);
+
 export const offlineStore = {
   async saveSnapshot<T>(key: string, value: T): Promise<void> {
     await withStore(SNAPSHOTS, 'readwrite', (store) => store.put(value, key));
@@ -50,10 +49,27 @@ export const offlineStore = {
   async readSnapshot<T>(key: string): Promise<T | undefined> {
     return withStore<T | undefined>(SNAPSHOTS, 'readonly', (store) => store.get(key));
   },
+  async getOrFetch<T>(key: readonly unknown[], fetcher: () => Promise<T>): Promise<T> {
+    const id = snapshotKey(key);
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      const cached = await offlineStore.readSnapshot<T>(id);
+      if (cached === undefined) throw new Error('OFFLINE_CACHE_MISS');
+      return cached;
+    }
+    try {
+      const value = await fetcher();
+      await offlineStore.saveSnapshot(id, value);
+      return value;
+    } catch (error) {
+      const cached = await offlineStore.readSnapshot<T>(id);
+      if (cached !== undefined) return cached;
+      throw error;
+    }
+  },
   async enqueue(write: Omit<PendingWrite, 'id' | 'createdAt'>): Promise<void> {
     const item: PendingWrite = {
       ...write,
-      id: crypto.randomUUID(),
+      id: typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       createdAt: new Date().toISOString(),
     };
     await withStore(OUTBOX, 'readwrite', (store) => store.put(item));
@@ -62,7 +78,7 @@ export const offlineStore = {
     return withStore<PendingWrite[]>(OUTBOX, 'readonly', (store) => store.getAll());
   },
   async sync(): Promise<number> {
-    if (!navigator.onLine || !supabase) return 0;
+    if (typeof navigator === 'undefined' || !navigator.onLine || !supabase) return 0;
     const writes = await offlineStore.pending();
     let synced = 0;
     for (const write of writes) {
@@ -78,10 +94,7 @@ export const offlineStore = {
       } else {
         ({ error } = await table.delete().eq('id', write.payload.id));
       }
-      if (error) {
-        // Keep failed writes queued; a later retry can recover from temporary connectivity.
-        break;
-      }
+      if (error) break;
       await withStore(OUTBOX, 'readwrite', (store) => store.delete(write.id));
       synced += 1;
     }
@@ -90,7 +103,9 @@ export const offlineStore = {
 };
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    void offlineStore.sync();
+  const syncWhenReady = () => { void offlineStore.sync(); };
+  window.addEventListener('online', syncWhenReady);
+  window.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncWhenReady();
   });
 }
