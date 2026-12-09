@@ -31,7 +31,10 @@ export const classesService = {
       await offlineStore.saveSnapshot(key(userId), [...rows, payload]); return payload;
     }
     const { data, error } = await supabase.from('classes').insert(payload).select('id, user_id, name, sort_order, created_at').single();
-    if (error) { if (error.code === '23505') throw new Error('CLASS_DUPLICATE'); throw error; } return data;
+    if (error) { if (error.code === '23505') throw new Error('CLASS_DUPLICATE'); throw error; }
+    const rows = await offlineStore.readSnapshot<ClassItem[]>(key(userId)) ?? [];
+    await offlineStore.saveSnapshot(key(userId), [...rows.filter((row) => row.id !== data.id), data]);
+    return data;
   },
   async updateClass(id: string, patch: { name?: string; sort_order?: number }): Promise<ClassItem> {
     if (!isSupabaseConfigured || !supabase) return previewStore.updateClass(id, patch);
@@ -50,7 +53,10 @@ export const classesService = {
     if (patch.name !== undefined) updatePayload.name = patch.name.trim();
     if (patch.sort_order !== undefined) updatePayload.sort_order = patch.sort_order;
     const { data, error } = await supabase.from('classes').update(updatePayload).eq('id', id).select('id, user_id, name, sort_order, created_at').single();
-    if (error) { if (error.code === '23505') throw new Error('CLASS_DUPLICATE'); throw error; } return data;
+    if (error) { if (error.code === '23505') throw new Error('CLASS_DUPLICATE'); throw error; }
+    const context = await cachedClassContext(id);
+    if (context) await offlineStore.saveSnapshot(key(context.userId), context.rows.map((row) => row.id === id ? data : row));
+    return data;
   },
   async reorderClasses(items: { id: string; sort_order: number }[]): Promise<void> {
     if (!isSupabaseConfigured || !supabase) { previewStore.reorderClasses(items.map((i) => i.id)); return; }
@@ -59,6 +65,8 @@ export const classesService = {
       return;
     }
     await Promise.all(items.map(async (item) => { const { error } = await supabase!.from('classes').update({ sort_order: item.sort_order }).eq('id', item.id); if (error) throw error; }));
+    const context = await cachedClassContext(items[0]?.id ?? '');
+    if (context) { const order = new Map(items.map((item) => [item.id, item.sort_order])); await offlineStore.saveSnapshot(key(context.userId), context.rows.map((row) => ({ ...row, sort_order: order.get(row.id) ?? row.sort_order })).sort((a,b)=>a.sort_order-b.sort_order)); }
   },
   async deleteClass(id: string): Promise<void> {
     if (!isSupabaseConfigured || !supabase) { previewStore.deleteClass(id); return; }
@@ -76,5 +84,7 @@ export const classesService = {
     if (countError) throw countError; if ((count ?? 0) > 0) throw new Error('CLASS_HAS_STUDENTS');
     const { error } = await supabase.from('classes').delete().eq('id', id);
     if (error) { if (error.code === '23503') throw new Error('CLASS_HAS_STUDENTS'); throw error; }
+    const context = await cachedClassContext(id);
+    if (context) await offlineStore.saveSnapshot(key(context.userId), context.rows.filter((row) => row.id !== id));
   },
 };
