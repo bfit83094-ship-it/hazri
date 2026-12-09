@@ -105,6 +105,7 @@ export const offlineStore = {
 if (typeof window !== 'undefined') {
   const syncWhenReady = () => { void offlineStore.sync(); };
   window.addEventListener('online', syncWhenReady);
+  if (navigator.onLine) syncWhenReady();
   window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') syncWhenReady();
   });
