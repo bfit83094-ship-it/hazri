@@ -55,8 +55,16 @@ export function useUpsertLessonRecord() {
       if (!userId) throw new Error('NOT_AUTHENTICATED');
       return lessonRecordsService.upsertLessonRecord(userId, input);
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: LESSONS_KEY });
+    onSuccess: async (record, input) => {
+      if (!navigator.onLine) {
+        const key = [...LESSONS_KEY, 'byStudentDate', userId, input.student_id, input.record_date];
+        const current = qc.getQueryData<LessonRecord[]>(key) ?? [];
+        const next = [...current.filter((item) => item.lesson_type !== input.lesson_type), record];
+        qc.setQueryData(key, next);
+        await offlineStore.saveSnapshot(key, next);
+      } else {
+        qc.invalidateQueries({ queryKey: LESSONS_KEY });
+      }
     },
   });
 }
