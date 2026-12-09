@@ -16,7 +16,10 @@ export function useLessonsByDate(date: string) {
       const masterKey = JSON.stringify([...LESSONS_KEY, 'all', userId]);
       if (!navigator.onLine) {
         const cached = await offlineStore.readSnapshot<LessonRecord[]>(masterKey);
-        if (cached !== undefined) return cached.filter((record) => record.record_date === date);
+        if (cached !== undefined) {
+          if (cached.length === 0 && !(await offlineStore.isSnapshotVerified(masterKey))) throw new Error('OFFLINE_CACHE_EMPTY_UNVERIFIED');
+          return cached.filter((record) => record.record_date === date);
+        }
         const exact = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify(queryKey));
         if (exact !== undefined) return exact;
         throw new Error('OFFLINE_CACHE_MISS');
