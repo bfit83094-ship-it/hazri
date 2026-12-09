@@ -53,7 +53,10 @@ export function useStudentLessonsByDate(studentId: string | undefined, date: str
       const filterRows = (rows: LessonRecord[]) => rows.filter((record) => record.student_id === studentId && record.record_date === date);
       if (!navigator.onLine) {
         const cached = await offlineStore.readSnapshot<LessonRecord[]>(masterKey);
-        if (cached !== undefined) return filterRows(cached);
+        if (cached !== undefined) {
+          if (cached.length === 0 && !(await offlineStore.isSnapshotVerified(masterKey))) throw new Error('OFFLINE_CACHE_EMPTY_UNVERIFIED');
+          return filterRows(cached);
+        }
         const exact = await offlineStore.readSnapshot<LessonRecord[]>(JSON.stringify(queryKey));
         if (exact !== undefined) return exact;
         throw new Error('OFFLINE_CACHE_MISS');
