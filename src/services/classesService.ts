@@ -59,9 +59,11 @@ async function deleteClassOffline(id: string): Promise<void> {
 }
 
 export const classesService = {
-  async listClasses(): Promise<ClassItem[]> {
+  async listClasses(userId?: string): Promise<ClassItem[]> {
     if (!isSupabaseConfigured || !supabase) return previewStore.listClasses();
-    const { data, error } = await supabase.from('classes').select('id, user_id, name, sort_order, created_at')
+    let query = supabase.from('classes').select('id, user_id, name, sort_order, created_at');
+    if (userId) query = query.eq('user_id', userId);
+    const { data, error } = await query
       .order('sort_order', { ascending: true }).order('created_at', { ascending: true });
     if (error) throw error;
     return data ?? [];
