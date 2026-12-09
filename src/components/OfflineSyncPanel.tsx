@@ -108,7 +108,7 @@ export const OfflineSyncPanel: React.FC = () => {
         </div>
       )}
 
-      <button type="button" onClick={syncNow} disabled={!isOnline || syncing} className="min-h-[44px] w-full rounded-xl bg-[#0F766E] text-white font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed">
+      <button type="button" onClick={syncNow} disabled={!browserOnline || syncing} className="min-h-[44px] w-full rounded-xl bg-[#0F766E] text-white font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed">
         <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
         {syncing ? 'Sync ہو رہا ہے…' : 'ابھی Sync کریں'}
       </button>
