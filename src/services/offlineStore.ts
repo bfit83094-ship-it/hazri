@@ -256,9 +256,11 @@ export const offlineStore = {
       const currentUserId = authData.user?.id;
       if (authError || !currentUserId) {
         dispatchSyncError(authError?.message ?? 'SUPABASE_SESSION_NOT_VERIFIED');
+        if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:supabase-unavailable'));
         scheduleRetry(15000);
         return 0;
       }
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:supabase-connected'));
       let syncFailed = false;
 
       const writes = await offlineStore.pending();
