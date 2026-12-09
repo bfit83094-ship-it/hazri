@@ -26,6 +26,11 @@ const connectivityAwareFetch: typeof fetch = async (input, init) => {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event(response.status < 500 ? 'hazri:supabase-connected' : 'hazri:supabase-unavailable'));
     }
+    // Convert transient 5xx responses into network failures so existing service
+    // fallbacks enqueue writes locally instead of treating them as hard DB errors.
+    if (response.status >= 500) {
+      throw new TypeError(`SUPABASE_SERVER_UNAVAILABLE_${response.status}`);
+    }
     return response;
   } catch (error) {
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('hazri:supabase-unavailable'));
