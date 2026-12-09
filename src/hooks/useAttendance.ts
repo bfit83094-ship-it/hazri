@@ -17,7 +17,13 @@ export function useAttendanceByDate(date: string) {
         if (!cached) throw new Error('OFFLINE_CACHE_MISS');
         return cached.filter((record) => record.attendance_date === date);
       }
-      return offlineStore.getOrFetch([...ATTENDANCE_KEY, 'byDate', userId, date], () => attendanceService.listByDate(date));
+      try {
+        return await offlineStore.getOrFetch([...ATTENDANCE_KEY, 'byDate', userId, date], () => attendanceService.listByDate(date));
+      } catch (error) {
+        const cached = await offlineStore.readSnapshot<AttendanceRecord[]>(JSON.stringify([...ATTENDANCE_KEY, 'all', userId]));
+        if (!cached) throw error;
+        return cached.filter((record) => record.attendance_date === date);
+      }
     },
     enabled: Boolean(userId && date),
   });
@@ -38,7 +44,13 @@ export function useStudentAttendance(
         if (!cached) throw new Error('OFFLINE_CACHE_MISS');
         return cached.filter((record) => record.student_id === studentId && (!startDate || record.attendance_date >= startDate) && (!endDate || record.attendance_date <= endDate)).sort((a, b) => b.attendance_date.localeCompare(a.attendance_date));
       }
-      return offlineStore.getOrFetch([...ATTENDANCE_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null], () => studentId ? attendanceService.listByStudent(studentId, startDate, endDate) : Promise.resolve([]));
+      try {
+        return await offlineStore.getOrFetch([...ATTENDANCE_KEY, 'byStudent', userId, studentId, startDate ?? null, endDate ?? null], () => studentId ? attendanceService.listByStudent(studentId, startDate, endDate) : Promise.resolve([]));
+      } catch (error) {
+        const cached = await offlineStore.readSnapshot<AttendanceRecord[]>(JSON.stringify([...ATTENDANCE_KEY, 'all', userId]));
+        if (!cached) throw error;
+        return cached.filter((record) => record.student_id === studentId && (!startDate || record.attendance_date >= startDate) && (!endDate || record.attendance_date <= endDate)).sort((a, b) => b.attendance_date.localeCompare(a.attendance_date));
+      }
     },
     enabled: Boolean(userId && studentId),
   });
