@@ -35,7 +35,7 @@ export async function warmOfflineData(userId: string): Promise<void> {
       console.warn('Hazri offline cache kept previous non-empty snapshot:', key);
       return;
     }
-    await offlineStore.saveSnapshot(key, rows);
+    await offlineStore.saveVerifiedSnapshot(key, rows);
   };
   const today = getTodayISO();
   const results = await Promise.allSettled([
